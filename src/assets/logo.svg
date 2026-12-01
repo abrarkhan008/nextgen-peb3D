@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 64" width="240" height="64">
+  <defs>
+    <linearGradient id="ngpGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0ea5e9"/>
+      <stop offset="100%" stop-color="#10b981"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="6" width="52" height="52" rx="10" fill="#0f172a" stroke="url(#ngpGrad)" stroke-width="2.5"/>
+  <path d="M12 46 V24 L28 14 L44 24 V46" fill="none" stroke="url(#ngpGrad)" stroke-width="3.2" stroke-linejoin="round"/>
+  <path d="M12 31 H44 M21 46 V31 M35 46 V31" fill="none" stroke="#38bdf8" stroke-width="2.2"/>
+  <text x="64" y="30" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="800" fill="#0f172a">NextGen-Prefab</text>
+  <text x="65" y="47" font-family="Arial, Helvetica, sans-serif" font-size="9.5" font-weight="600" letter-spacing="1.2" fill="#0284c7">PEB · STEEL · DECKING</text>
+</svg>
