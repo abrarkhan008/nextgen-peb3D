@@ -135,7 +135,34 @@ function renderRoofPlanGroup(
     const py = startY + (p / purlinLines) * drawH;
     els.push(`<line x1="${startX}" y1="${py}" x2="${startX + drawW}" y2="${py}" stroke="${pal.purlin}" stroke-width="0.9" opacity="0.85"/>`);
   }
+  // ===== ROOF SHEET (blue ribbed profile, ribs run ridge → eave) =====
+  if (inputs.includeRoofCladding) {
+    const sc = inputs.roofSheetColor;
 
+    // 1. base colour of the sheets
+    els.push(`<rect x="${startX}" y="${startY}" width="${drawW}" height="${drawH}" fill="${sc}" fill-opacity="0.55" stroke="${sc}" stroke-width="1"/>`);
+
+    // 2. ribs (thin lines every 250 mm, running along the slope)
+    const ribStepPx = Math.max(3, 0.25 * scale);
+    for (let rx = startX; rx <= startX + drawW + 0.1; rx += ribStepPx) {
+      els.push(`<line x1="${rx}" y1="${startY}" x2="${rx}" y2="${startY + drawH}" stroke="#ffffff" stroke-opacity="0.28" stroke-width="0.6"/>`);
+      els.push(`<line x1="${rx + ribStepPx / 2}" y1="${startY}" x2="${rx + ribStepPx / 2}" y2="${startY + drawH}" stroke="#000000" stroke-opacity="0.22" stroke-width="0.6"/>`);
+    }
+
+    // 3. sheet overlap joints every 1.0 m (darker line)
+    const lapStepPx = Math.max(8, 1.0 * scale);
+    for (let lx2 = startX; lx2 <= startX + drawW + 0.1; lx2 += lapStepPx) {
+      els.push(`<line x1="${lx2}" y1="${startY}" x2="${lx2}" y2="${startY + drawH}" stroke="#000000" stroke-opacity="0.5" stroke-width="1"/>`);
+    }
+
+    // 4. ridge cap in the middle (only for gable roofs)
+    if (!isMono) {
+      els.push(`<rect x="${startX}" y="${startY + drawH / 2 - 2.5}" width="${drawW}" height="5" fill="${sc}" stroke="#ffffff" stroke-opacity="0.8" stroke-width="1"/>`);
+      els.push(`<text x="${startX + drawW - 6}" y="${startY + drawH / 2 - 6}" text-anchor="end" fill="${pal.text}" font-size="8" font-family="monospace">RIDGE CAP</text>`);
+    }
+
+    els.push(`<text x="${startX + 8}" y="${startY + 14}" fill="#ffffff" font-size="9" font-weight="700" font-family="monospace">${esc(inputs.sheetSpec)}</text>`);
+  }
   const bracedBays = Math.min(bays, Math.max(1, inputs.bracedBayPairs));
   const segs = Math.max(2, Math.round(W / 6));
   const bIndices = new Set<number>([0]);
@@ -177,7 +204,25 @@ function renderRoofPlanGroup(
 
   return els.join('\n');
 }
-
+function corrugatedPath(x1: number, y1: number, x2: number, y2: number, amp: number, pitch: number): string {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const len = Math.hypot(dx, dy);
+  const ux = dx / len;
+  const uy = dy / len;
+  const nx = uy;   // normal pointing up/outward
+  const ny = -ux;
+  const pt = (t: number, h: number) => `${x1 + ux * t + nx * h} ${y1 + uy * t + ny * h}`;
+  let d = `M ${pt(0, 0)}`;
+  for (let t = 0; t < len; t += pitch) {
+    const a = Math.min(len, t + pitch * 0.25);
+    const b = Math.min(len, t + pitch * 0.4);
+    const c = Math.min(len, t + pitch * 0.75);
+    const e = Math.min(len, t + pitch);
+    d += ` L ${pt(a, 0)} L ${pt(b, amp)} L ${pt(c, amp)} L ${pt(e, 0)}`;
+  }
+  return d;
+}
 function renderCrossSectionGroup(
   inputs: ProjectInputs,
   res: EstimationResult,
@@ -257,7 +302,19 @@ function renderCrossSectionGroup(
     els.push(`<polygon points="${startX},${eaveY} ${midX},${ridgeY} ${midX},${ridgeY + rafD2} ${startX},${eaveY + rafD1}" fill="${pal.rafter}" fill-opacity="0.24" stroke="${pal.rafter}" stroke-width="1.8"/>`);
     els.push(`<polygon points="${midX},${ridgeY} ${startX + drawW},${eaveY} ${startX + drawW},${eaveY + rafD1} ${midX},${ridgeY + rafD2}" fill="${pal.rafter}" fill-opacity="0.24" stroke="${pal.rafter}" stroke-width="1.8"/>`);
   }
-
+  // ===== ROOF SHEET PROFILE ON RAFTERS =====
+  if (inputs.includeRoofCladding) {
+    const pitchPx = Math.max(5, 0.25 * scale);
+    const ampPx = 3;
+    const sheetStroke = inputs.roofSheetColor;
+    if (isMono) {
+      els.push(`<path d="${corrugatedPath(startX, eaveY, startX + drawW, ridgeY, ampPx, pitchPx)}" fill="none" stroke="${sheetStroke}" stroke-width="2"/>`);
+    } else {
+      const midX = startX + drawW / 2;
+      els.push(`<path d="${corrugatedPath(startX, eaveY, midX, ridgeY, ampPx, pitchPx)}" fill="none" stroke="${sheetStroke}" stroke-width="2"/>`);
+      els.push(`<path d="${corrugatedPath(midX, ridgeY, startX + drawW, eaveY, ampPx, pitchPx)}" fill="none" stroke="${sheetStroke}" stroke-width="2"/>`);
+    }
+  }
   if (inputs.buildingType === 'multistorey') {
     for (let fl = 1; fl < inputs.floorCount; fl++) {
       const fy = baseY - fl * inputs.eaveHeight * scale;
@@ -500,7 +557,8 @@ export function renderCadSvg(
   sheet: CadSheetType,
   inputs: ProjectInputs,
   res: EstimationResult,
-  theme: CadTheme = 'dark'
+  theme: CadTheme = 'dark',
+  responsive = false
 ): string {
   const pal = getPalette(theme);
   const W = 1200;
@@ -576,7 +634,11 @@ export function renderCadSvg(
     body += renderDeckingDetailGroup(inputs, res, pal, 20, 20, W - 40, H - 60);
   }
 
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" style="background:${pal.bg}">${body}</svg>`;
+  const sizeAttrs = responsive
+    ? `width="100%" height="100%" preserveAspectRatio="xMidYMid meet"`
+    : `width="${W}" height="${H}"`;
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" ${sizeAttrs} style="background:${pal.bg};display:block;max-width:100%;height:auto">${body}</svg>`;
 }
 
 export async function svgToPngDataUrl(svgString: string, width = 1800, height = 1230): Promise<string> {

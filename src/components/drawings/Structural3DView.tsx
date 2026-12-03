@@ -585,24 +585,31 @@ export const Structural3DView = forwardRef<Structural3DHandle, Props>(({ inputs,
 
     // 6. ROOF SHEETS, SKYLIGHTS, TURBO VENTS, & EDITABLE LEFT/RIGHT GUTTERS
     if (inputs.includeRoofCladding && sheetMode !== 'frame') {
+          // ---- roof sheets: lie flat first, then TILT along the slope (rotation.z) ----
+      const slopeRise = ridgeH - H;
+      const slopeAngle = isMono ? Math.atan(slopeRise / W) : Math.atan(slopeRise / (W / 2));
+      const slopeLen = isMono ? Math.hypot(W, slopeRise) : Math.hypot(W / 2, slopeRise);
+
+      const makeRoofPanel = () => {
+        const g = new THREE.PlaneGeometry(slopeLen, L);
+        g.rotateX(-Math.PI / 2); // makes the sheet flat, facing up
+        return new THREE.Mesh(g, roofCladMat);
+      };
+
       if (isMono) {
-        const roofPanel = new THREE.Mesh(new THREE.PlaneGeometry(res.rafterSlopeLengthM, L), roofCladMat);
+        const roofPanel = makeRoofPanel();
         roofPanel.position.set(0, (H + ridgeH) / 2 + 0.18, 0);
-        roofPanel.rotation.x = -Math.PI / 2;
-        roofPanel.rotation.y = Math.atan((ridgeH - H) / W);
+        roofPanel.rotation.z = slopeAngle;
         modelGroup.add(roofPanel);
       } else {
-        const angle = Math.atan((ridgeH - H) / (W / 2));
-        const leftRoof = new THREE.Mesh(new THREE.PlaneGeometry(res.rafterSlopeLengthM, L), roofCladMat);
+        const leftRoof = makeRoofPanel();
         leftRoof.position.set(-W / 4, (H + ridgeH) / 2 + 0.18, 0);
-        leftRoof.rotation.x = -Math.PI / 2;
-        leftRoof.rotation.y = angle;
+        leftRoof.rotation.z = slopeAngle; // rises toward the ridge
         modelGroup.add(leftRoof);
 
-        const rightRoof = new THREE.Mesh(new THREE.PlaneGeometry(res.rafterSlopeLengthM, L), roofCladMat);
+        const rightRoof = makeRoofPanel();
         rightRoof.position.set(W / 4, (H + ridgeH) / 2 + 0.18, 0);
-        rightRoof.rotation.x = -Math.PI / 2;
-        rightRoof.rotation.y = -angle;
+        rightRoof.rotation.z = -slopeAngle; // mirror of the left side
         modelGroup.add(rightRoof);
 
         const ridgeCap = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.08, L + 0.1), shutterFrameMat);
@@ -625,11 +632,11 @@ export const Structural3DView = forwardRef<Structural3DHandle, Props>(({ inputs,
           const zPos = -L / 2 + ((s + 0.5) / skyCount) * L;
           const xSide = s % 2 === 0 ? -W * 0.24 : W * 0.24;
           const sy = roofYAtX(xSide) + 0.22;
-          const sky = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 1.1), skyMat);
+                    const skyGeom = new THREE.PlaneGeometry(2.4, 1.1);
+          skyGeom.rotateX(-Math.PI / 2);
+          const sky = new THREE.Mesh(skyGeom, skyMat);
           sky.position.set(xSide, sy, zPos);
-          sky.rotation.x = -Math.PI / 2;
-          sky.rotation.y = isMono ? Math.atan((ridgeH - H) / W) : (xSide < 0 ? 1 : -1) * Math.atan((ridgeH - H) / (W / 2));
-          modelGroup.add(sky);
+          sky.rotation.z = isMono ? Math.atan((ridgeH - H) / W) : (xSide < 0 ? 1 : -1) * Math.atan((ridgeH - H) / (W / 2));
         }
       }
 
