@@ -228,13 +228,42 @@ export async function downloadExcelReport(inputs: ProjectInputs, res: Estimation
 
   if (inputs.shutters.length > 0) {
     wsBolts.addRow([]);
-    const shHdr = wsBolts.addRow(['Shutter Label', 'Wall & Bay Location', 'Width (m)', 'Height (m)', 'Type']);
+    const shHdr = wsBolts.addRow(['Shutter Label', 'Wall & Bay Location', 'Width (m)', 'Height (m)', 'Type & Canopy']);
     shHdr.eachCell((c) => {
       c.font = { bold: true, color: { argb: 'FFFFFFFF' } };
       c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0369A1' } };
     });
     for (const s of inputs.shutters) {
-      wsBolts.addRow([s.label, `${s.wall.toUpperCase()} wall · Bay/Pos ${s.bayIndex}`, s.widthM, s.heightM, s.type]);
+      wsBolts.addRow([
+        s.label,
+        `${s.wall.toUpperCase()} wall · Bay/Pos ${s.bayIndex}`,
+        s.widthM,
+        s.heightM,
+        `${s.type}${s.hasCanopy ? ` + Canopy (${s.canopyProjectionM ?? 1.2}m)` : ''}`,
+      ]);
+    }
+  }
+
+  wsBolts.addRow([]);
+  const fbHdr = wsBolts.addRow(['Flange Bracing (Raker Angle) Calculation', 'Value', 'Unit', 'Basis', 'Notes']);
+  fbHdr.eachCell((c) => {
+    c.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+    c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF581C87' } };
+  });
+  const fb = res.flangeBracing;
+  wsBolts.addRow(['Profile & Unit Weight', fb.profile, `${fb.kgPerM} kg/m`, 'Raker angle', fb.formulaNote]);
+  wsBolts.addRow(['Rafter + Column Braces / Frame', fb.totalBracesPerFrame, 'nos/frame', `${fb.rafterBracesPerFrame} raf + ${fb.colBracesPerFrame} col`, `Every ${fb.rafterInterval} purlin`]);
+  wsBolts.addRow(['Total Flange Bracing Qty & Weight', fb.totalQty, 'nos', `${fb.totalLengthM} m`, `${fb.totalWeightKg} kg + ${fb.gussetPlatesKg} kg gussets`]);
+
+  if (res.resolvedBracings.length > 0) {
+    wsBolts.addRow([]);
+    const brHdr = wsBolts.addRow(['X-Bracing Bay', 'Location', 'Section', 'Bay Span (m)', 'Status']);
+    brHdr.eachCell((c) => {
+      c.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+      c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF991B1B' } };
+    });
+    for (const br of res.resolvedBracings) {
+      wsBolts.addRow([`Bay ${br.bayIndex}`, br.location, br.section, res.baySpacingM, 'Active']);
     }
   }
 

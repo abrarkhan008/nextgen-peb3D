@@ -18,7 +18,7 @@ import { InputSidebar } from './components/sidebar/InputSidebar';
 import { BomTableView } from './components/tables/BomTableView';
 import { QuotationTableView } from './components/tables/QuotationTableView';
 import { calculateEstimation } from './engine/pebCalculator';
-import { PROJECT_PRESETS } from './engine/presets';
+import { PROJECT_PRESETS, normalizeProjectInputs } from './engine/presets';
 import { downloadDxfFile } from './exporters/exportDxf';
 import { downloadExcelReport } from './exporters/exportExcel';
 import { downloadPdfQuotation } from './exporters/exportPdf';
@@ -43,7 +43,9 @@ interface SavedProject {
 const STORAGE_KEY = 'nextgen_prefab_saved_projects_v2';
 
 export function App() {
-  const [inputs, setInputs] = useState<ProjectInputs>(() => ({ ...PROJECT_PRESETS.peb_warehouse.inputs }));
+  const [inputs, setInputs] = useState<ProjectInputs>(() =>
+    normalizeProjectInputs({ ...PROJECT_PRESETS.peb_warehouse.inputs })
+  );
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('3d');
   const [mobileView, setMobileView] = useState<MobileView>('3d');
   const [logoUrl, setLogoUrl] = useState<string>(() => getActiveLogoUrl());
@@ -98,7 +100,7 @@ export function App() {
   const handleLoadPreset = (key: string) => {
     const preset = PROJECT_PRESETS[key];
     if (preset) {
-      setInputs(JSON.parse(JSON.stringify(preset.inputs)) as ProjectInputs);
+      setInputs(normalizeProjectInputs(JSON.parse(JSON.stringify(preset.inputs)) as ProjectInputs));
     }
   };
 
@@ -129,21 +131,21 @@ export function App() {
   };
 
   return (
-    <div className="h-screen w-screen flex flex-col bg-slate-950 text-slate-100 overflow-hidden">
+    <div className="h-dvh w-screen flex flex-col bg-slate-950 text-slate-100 overflow-hidden">
       {/* TOP BAR */}
-      <header className="h-14 shrink-0 bg-slate-900 border-b border-slate-800 px-3 sm:px-4 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5 min-w-0">
+      <header className="h-13 sm:h-14 shrink-0 bg-slate-900 border-b border-slate-800 px-2.5 sm:px-4 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
           {logoUrl && (
             <div className="bg-white rounded-lg px-1.5 py-1 shrink-0 shadow-sm">
-              <img src={logoUrl} alt={inputs.companyName} className="h-7 w-auto max-w-[110px] object-contain" />
+              <img src={logoUrl} alt={inputs.companyName} className="h-6 sm:h-7 w-auto max-w-[96px] sm:max-w-[110px] object-contain" />
             </div>
           )}
           <div className="min-w-0">
             <h1 className="text-xs sm:text-sm font-bold tracking-tight text-white truncate">
               {inputs.companyName}
             </h1>
-            <p className="text-[10px] sm:text-[11px] text-slate-400 truncate hidden sm:block">
-              PEB · Multi-Storey Steel · Decking · Shutters · Bolts · Auto CAD & BOQ
+            <p className="text-[10px] sm:text-[11px] text-slate-400 truncate hidden md:block">
+              PEB · Multi-Storey · Curve/Mono/Lean-To · Flange Bracing · AutoCAD &amp; BOQ
             </p>
           </div>
         </div>
@@ -163,7 +165,7 @@ export function App() {
         </div>
 
         {/* Action Buttons */}
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
           <button
             onClick={handleSaveProject}
             className="inline-flex items-center gap-1 px-2 py-1.5 text-xs font-medium rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition"
@@ -193,7 +195,7 @@ export function App() {
           <button
             onClick={handleDownloadExcel}
             disabled={isExportingExcel}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white shadow-sm transition"
+            className="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white shadow-sm transition"
           >
             <FileSpreadsheet className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">{isExportingExcel ? '...' : 'Excel'}</span>
@@ -202,7 +204,7 @@ export function App() {
           <button
             onClick={handleDownloadPdf}
             disabled={isExportingPdf}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-rose-600 hover:bg-rose-500 disabled:opacity-60 text-white shadow-sm transition"
+            className="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-rose-600 hover:bg-rose-500 disabled:opacity-60 text-white shadow-sm transition"
           >
             <FileText className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">{isExportingPdf ? '...' : 'PDF'}</span>
@@ -212,7 +214,7 @@ export function App() {
 
       {/* SAVED PROJECTS & PRESETS DRAWER */}
       {showSavedDrawer && (
-        <div className="bg-slate-900 border-b border-slate-700 px-4 py-3 flex flex-wrap items-center justify-between gap-3 z-20">
+        <div className="bg-slate-900 border-b border-slate-700 px-3 sm:px-4 py-3 flex flex-wrap items-center justify-between gap-3 z-20 max-h-60 overflow-y-auto">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs font-semibold text-slate-300 mr-1">Load Preset:</span>
             {Object.entries(PROJECT_PRESETS).map(([key, p]) => (
@@ -238,7 +240,7 @@ export function App() {
                 <div key={sp.id} className="inline-flex items-center bg-slate-950 border border-slate-700 rounded-md overflow-hidden">
                   <button
                     onClick={() => {
-                      setInputs(sp.inputs);
+                      setInputs(normalizeProjectInputs(sp.inputs));
                       setShowSavedDrawer(false);
                     }}
                     className="px-2.5 py-1 text-xs text-slate-200 hover:bg-slate-800"
@@ -259,12 +261,12 @@ export function App() {
       )}
 
       {/* MAIN RESPONSIVE WORKSPACE */}
-      <div className="flex-1 flex flex-col lg:flex-row overflow-hidden">
-        {/* Sidebar: always visible on desktop (lg:flex), or when mobileView === 'inputs' on mobile */}
-        <div className={`${mobileView === 'inputs' ? 'flex' : 'hidden'} lg:flex h-full overflow-hidden`}>
+      <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
+        {/* Sidebar: visible on desktop (lg:flex), or when mobileView === 'inputs' on mobile/tablet */}
+        <div className={`${mobileView === 'inputs' ? 'flex' : 'hidden'} lg:flex flex-1 lg:flex-none h-full min-h-0 overflow-hidden`}>
           <InputSidebar
             inputs={inputs}
-            baySpacingM={res.baySpacingM}
+            res={res}
             logoUrl={logoUrl}
             onChange={setInputs}
             onUploadLogo={handleUploadLogo}
@@ -272,10 +274,10 @@ export function App() {
           />
         </div>
 
-        {/* Right Workspace: always visible on desktop, or when mobileView !== 'inputs' on mobile */}
-        <main className={`${mobileView === 'inputs' ? 'hidden' : 'flex'} lg:flex flex-1 flex-col overflow-hidden bg-slate-950`}>
+        {/* Right Workspace: visible on desktop, or when mobileView !== 'inputs' on mobile/tablet */}
+        <main className={`${mobileView === 'inputs' ? 'hidden' : 'flex'} lg:flex flex-1 min-h-0 flex-col overflow-hidden bg-slate-950`}>
           {/* KPI SUMMARY STRIP */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3 p-2.5 sm:p-3.5 border-b border-slate-800/80 bg-slate-900/40 shrink-0">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-1.5 sm:gap-2.5 p-2 sm:p-3 border-b border-slate-800/80 bg-slate-900/40 shrink-0">
             <KpiCard
               label="Area & Frames"
               value={`${res.planAreaSqm.toLocaleString('en-IN')} m²`}
@@ -285,7 +287,7 @@ export function App() {
             <KpiCard
               label="Structural Steel"
               value={`${res.totalSteelTonnes.toFixed(2)} MT`}
-              sub={`${res.steelIntensityKgPerSqm} kg/m² · Paint ${res.paintSurfaceAreaSqm} m²`}
+              sub={`${res.steelIntensityKgPerSqm} kg/m² · FB ${res.flangeBracing.totalWeightKg}kg`}
               accent="text-emerald-300"
             />
             <KpiCard
@@ -297,31 +299,31 @@ export function App() {
               }
               sub={
                 res.deckingAreaSqm > 0
-                  ? `${res.deckingSheetCount} deck sheets · ${res.slabConcreteCum} m³ conc`
-                  : `Roof ${res.roofAreaSqm} · Net Wall ${res.netWallAreaSqm} m²`
+                  ? `${res.deckingSheetCount} deck · ${res.slabConcreteCum} m³ conc`
+                  : `Roof ${res.roofAreaSqm} · Wall ${res.netWallAreaSqm} m²`
               }
               accent="text-amber-300"
             />
             <KpiCard
-              label={`Grand Total (Incl. GST)`}
+              label="Grand Total (Incl. GST)"
               value={money(res.grandTotal)}
               sub={`${money(res.costPerSqm)}/m² · ${money(res.costPerSqft)}/sqft`}
               accent="text-rose-300"
             />
           </div>
 
-          {/* DESKTOP TABS */}
-          <div className="hidden lg:flex px-4 pt-2 border-b border-slate-800 items-center gap-1.5 bg-slate-900/60 shrink-0 overflow-x-auto">
+          {/* DESKTOP & TABLET TABS */}
+          <div className="hidden md:flex px-3 lg:px-4 pt-1.5 border-b border-slate-800 items-center gap-1.5 bg-slate-900/60 shrink-0 overflow-x-auto">
             {[
               { id: '3d' as const, label: '3D Structural Model', icon: <Box className="w-4 h-4" /> },
-              { id: 'cad' as const, label: '2D CAD & Bolt Details', icon: <DraftingCompass className="w-4 h-4" /> },
-              { id: 'bom' as const, label: `Bill of Materials (${res.bomItems.length})`, icon: <Layers className="w-4 h-4" /> },
+              { id: 'cad' as const, label: '2D AutoCAD & Bolt Plans', icon: <DraftingCompass className="w-4 h-4" /> },
+              { id: 'bom' as const, label: `BOM & Flange Bracing (${res.bomItems.length})`, icon: <Layers className="w-4 h-4" /> },
               { id: 'quotation' as const, label: 'Quotation & Cost Estimate', icon: <Calculator className="w-4 h-4" /> },
             ].map((tab) => (
               <button
                 key={tab.id}
                 onClick={() => selectTab(tab.id)}
-                className={`inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-t-lg border-b-2 transition whitespace-nowrap ${
+                className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-t-lg border-b-2 transition whitespace-nowrap ${
                   activeTab === tab.id
                     ? 'border-sky-400 text-sky-300 bg-slate-950'
                     : 'border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-800/50'
@@ -334,9 +336,13 @@ export function App() {
           </div>
 
           {/* TAB CONTENT */}
-          <div className="flex-1 overflow-y-auto p-2.5 sm:p-4">
+          <div
+            className={`flex-1 min-h-0 p-2 sm:p-3 ${
+              activeTab === '3d' || activeTab === 'cad' ? 'overflow-hidden flex flex-col' : 'overflow-y-auto'
+            }`}
+          >
             {activeTab === '3d' && <Structural3DView ref={view3dRef} inputs={inputs} res={res} />}
-            {activeTab === 'cad' && <CadDrawingsView inputs={inputs} res={res} />}
+            {activeTab === 'cad' && <CadDrawingsView inputs={inputs} res={res} logoUrl={logoUrl} />}
             {activeTab === 'bom' && <BomTableView inputs={inputs} res={res} />}
             {activeTab === 'quotation' && (
               <QuotationTableView
@@ -351,13 +357,13 @@ export function App() {
         </main>
       </div>
 
-      {/* MOBILE BOTTOM NAVIGATION BAR */}
+      {/* MOBILE & TABLET BOTTOM NAVIGATION BAR */}
       <nav className="lg:hidden shrink-0 bg-slate-900 border-t border-slate-800 grid grid-cols-5">
         {[
           { id: 'inputs' as const, label: 'Inputs', icon: <SlidersHorizontal className="w-4 h-4" /> },
-          { id: '3d' as const, label: '3D Model', icon: <Box className="w-4 h-4" /> },
-          { id: 'cad' as const, label: 'CAD/Bolts', icon: <DraftingCompass className="w-4 h-4" /> },
-          { id: 'bom' as const, label: 'BOM', icon: <Layers className="w-4 h-4" /> },
+          { id: '3d' as const, label: '3D View', icon: <Box className="w-4 h-4" /> },
+          { id: 'cad' as const, label: '2D CAD', icon: <DraftingCompass className="w-4 h-4" /> },
+          { id: 'bom' as const, label: 'BOM/FB', icon: <Layers className="w-4 h-4" /> },
           { id: 'quotation' as const, label: 'Quote', icon: <Calculator className="w-4 h-4" /> },
         ].map((item) => {
           const active = mobileView === item.id;
@@ -368,7 +374,7 @@ export function App() {
                 setMobileView(item.id);
                 if (item.id !== 'inputs') setActiveTab(item.id);
               }}
-              className={`py-2 flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition ${
+              className={`py-2 flex flex-col items-center justify-center gap-0.5 text-[10px] sm:text-xs font-semibold transition ${
                 active ? 'text-sky-400 bg-slate-950/60 border-t-2 border-sky-400' : 'text-slate-400'
               }`}
             >
@@ -394,10 +400,10 @@ function KpiCard({
   accent: string;
 }) {
   return (
-    <div className="bg-slate-900/90 border border-slate-800 rounded-xl px-3 py-2">
-      <div className="text-[10px] sm:text-[11px] font-medium text-slate-400 uppercase tracking-wide truncate">{label}</div>
-      <div className={`text-sm sm:text-lg font-bold font-mono mt-0.5 truncate ${accent}`}>{value}</div>
-      <div className="text-[10px] sm:text-[11px] text-slate-400 mt-0.5 truncate">{sub}</div>
+    <div className="bg-slate-900/90 border border-slate-800 rounded-xl px-2.5 py-1.5 sm:px-3 sm:py-2">
+      <div className="text-[9.5px] sm:text-[11px] font-medium text-slate-400 uppercase tracking-wide truncate">{label}</div>
+      <div className={`text-xs sm:text-base lg:text-lg font-bold font-mono mt-0.5 truncate ${accent}`}>{value}</div>
+      <div className="text-[9.5px] sm:text-[11px] text-slate-400 mt-0.5 truncate">{sub}</div>
     </div>
   );
 }

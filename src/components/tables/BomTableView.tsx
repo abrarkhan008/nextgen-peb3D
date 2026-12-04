@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
-import { Layers, Search } from 'lucide-react';
+import { Calculator, Layers, Search } from 'lucide-react';
+import { BRACING_LOCATION_LABELS } from '../../engine/presets';
 import type { BomCategory, EstimationResult, ProjectInputs } from '../../types/peb';
 import { formatMoney } from '../../utils/format';
 
@@ -39,8 +40,11 @@ export function BomTableView({ inputs, res }: Props) {
     [filtered]
   );
 
+  const fb = res.flangeBracing;
+
   return (
     <div className="space-y-4">
+      {/* Steel Summary */}
       <div className="bg-slate-900/90 border border-slate-800 rounded-xl overflow-hidden">
         <div className="px-4 py-3 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -91,10 +95,114 @@ export function BomTableView({ inputs, res }: Props) {
         </div>
       </div>
 
+      {/* FLANGE BRACING (RAKER ANGLE) ENGINEERING CALCULATION */}
+      <div className="bg-slate-900/90 border border-purple-500/30 rounded-xl overflow-hidden">
+        <div className="px-4 py-3 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 bg-purple-950/20">
+          <div className="flex items-center gap-2">
+            <Calculator className="w-4 h-4 text-purple-400" />
+            <h3 className="text-sm font-semibold text-purple-200">
+              Flange Bracing (Raker Angle) Calculation
+            </h3>
+          </div>
+          <span className="text-xs font-mono text-purple-300">
+            {fb.profile} ({fb.kgPerM} kg/m) · {fb.totalQty} Nos · {fb.totalWeightKg} kg
+          </span>
+        </div>
+
+        <div className="p-3 sm:p-4 space-y-3">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            <div className="bg-slate-950/80 border border-slate-800 rounded-lg p-2.5">
+              <div className="text-[10px] text-slate-400 uppercase">Rafter Braces / Frame</div>
+              <div className="text-sm font-mono font-bold text-purple-300 mt-0.5">{fb.rafterBracesPerFrame} nos</div>
+              <div className="text-[10px] text-slate-400 mt-0.5">
+                {fb.purlinCountPerFrame} purlins (every {fb.rafterInterval === 1 ? '1st' : fb.rafterInterval === 2 ? '2nd' : '3rd'})
+              </div>
+            </div>
+            <div className="bg-slate-950/80 border border-slate-800 rounded-lg p-2.5">
+              <div className="text-[10px] text-slate-400 uppercase">Column Braces / Frame</div>
+              <div className="text-sm font-mono font-bold text-sky-300 mt-0.5">{fb.colBracesPerFrame} nos</div>
+              <div className="text-[10px] text-slate-400 mt-0.5">
+                {fb.colBracesPerCol} girts × 2 cols × 2 sides
+              </div>
+            </div>
+            <div className="bg-slate-950/80 border border-slate-800 rounded-lg p-2.5">
+              <div className="text-[10px] text-slate-400 uppercase">Calculated Brace Length</div>
+              <div className="text-sm font-mono font-bold text-amber-300 mt-0.5">{fb.avgBraceLengthM} m avg</div>
+              <div className="text-[10px] text-slate-400 mt-0.5">
+                Raf {fb.rafterBraceLengthM}m · Col {fb.colBraceLengthM}m
+              </div>
+            </div>
+            <div className="bg-slate-950/80 border border-slate-800 rounded-lg p-2.5">
+              <div className="text-[10px] text-slate-400 uppercase">Total Flange Bracing</div>
+              <div className="text-sm font-mono font-bold text-emerald-300 mt-0.5">
+                {fb.totalWeightKg} kg
+              </div>
+              <div className="text-[10px] text-slate-400 mt-0.5">
+                {fb.totalLengthM} m + {fb.gussetPlatesKg} kg gussets + {fb.boltsQty} bolts
+              </div>
+            </div>
+          </div>
+
+          <div className="text-[11px] font-mono text-slate-300 bg-slate-950/70 border border-slate-800 rounded-lg px-3 py-2">
+            <span className="text-purple-300 font-semibold">Formula Basis: </span>
+            {fb.formulaNote}
+          </div>
+        </div>
+      </div>
+
+      {/* X-BRACING & MONITOR / CANOPY SCHEDULE */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="bg-slate-900/90 border border-slate-800 rounded-xl overflow-hidden">
+          <div className="px-4 py-2.5 border-b border-slate-800 flex items-center justify-between">
+            <h3 className="text-xs sm:text-sm font-semibold text-rose-300">X-Bracing Bay Schedule</h3>
+            <span className="text-xs font-mono text-slate-400">{res.resolvedBracings.length} active bays</span>
+          </div>
+          <div className="p-3">
+            {res.resolvedBracings.length === 0 ? (
+              <p className="text-xs text-slate-500">No X-bracing bays configured.</p>
+            ) : (
+              <div className="space-y-1.5">
+                {res.resolvedBracings.map((b, i) => (
+                  <div key={b.id} className="flex items-center justify-between text-xs bg-slate-950/70 border border-slate-800 rounded px-3 py-1.5">
+                    <span className="font-mono text-rose-300 font-semibold">#{i + 1} · Bay {b.bayIndex} (Grid {b.bayIndex}–{b.bayIndex + 1})</span>
+                    <span className="text-slate-300">{BRACING_LOCATION_LABELS[b.location]}</span>
+                    <span className="font-mono text-sky-300">{b.section}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="bg-slate-900/90 border border-slate-800 rounded-xl overflow-hidden">
+          <div className="px-4 py-2.5 border-b border-slate-800 flex items-center justify-between">
+            <h3 className="text-xs sm:text-sm font-semibold text-teal-300">Roof Monitor &amp; Shutter Canopies</h3>
+          </div>
+          <div className="p-3 space-y-2 text-xs">
+            <div className="bg-slate-950/70 border border-slate-800 rounded px-3 py-2 flex items-center justify-between">
+              <span className="text-slate-300">PEB Roof Monitor:</span>
+              <span className="font-mono text-teal-300">
+                {res.roofMonitor.enabled
+                  ? `${res.roofMonitor.widthM}m W × ${res.roofMonitor.heightM}m H × ${res.roofMonitor.lengthM}m L (${res.roofMonitor.steelWeightKg} kg)`
+                  : 'Disabled (Optional)'}
+              </span>
+            </div>
+            <div className="bg-slate-950/70 border border-slate-800 rounded px-3 py-2 flex items-center justify-between">
+              <span className="text-slate-300">Rolling Shutter Canopies:</span>
+              <span className="font-mono text-orange-300">
+                {res.shutterCanopyCount > 0
+                  ? `${res.shutterCanopyCount} Canopies (${res.shutterCanopyAreaSqm} m²)`
+                  : 'None'}
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+
       {/* Bolts & Anchor Rods */}
       <div className="bg-slate-900/90 border border-slate-800 rounded-xl overflow-hidden">
         <div className="px-4 py-3 border-b border-slate-800">
-          <h3 className="text-sm font-semibold text-slate-100">Bolts, Anchor Rods & Fasteners Schedule</h3>
+          <h3 className="text-sm font-semibold text-slate-100">Bolts, Anchor Rods &amp; Fasteners Schedule</h3>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-xs sm:text-sm">

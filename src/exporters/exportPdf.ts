@@ -4,7 +4,7 @@ import { PAINT_SYSTEMS } from '../engine/presets';
 import type { EstimationResult, ProjectInputs } from '../types/peb';
 import { formatMoneyPlain } from '../utils/format';
 import { getLogoAsPngDataUrl } from '../utils/logoLoader';
-import { renderCadSvg, svgToPngDataUrl } from './cadSvgRenderer';
+import { renderCadSvg, svgToPngDataUrl, type CadSheetType } from './cadSvgRenderer';
 
 export async function downloadPdfQuotation(
   inputs: ProjectInputs,
@@ -69,7 +69,11 @@ export async function downloadPdfQuotation(
   doc.text(`Client: ${inputs.clientName}`, 18, 55);
   doc.text(`Site: ${inputs.clientLocation}`, 18, 61);
   doc.text(`Project: ${inputs.projectName}`, 18, 67);
-  doc.text(`Paint: ${PAINT_SYSTEMS[inputs.paintSystem].label.slice(0, 40)}`, 18, 73);
+  const paintLabel =
+    inputs.paintSystem === 'universal'
+      ? inputs.customPaintName || PAINT_SYSTEMS.universal.label
+      : (PAINT_SYSTEMS[inputs.paintSystem]?.label ?? 'Universal Paint');
+  doc.text(`Paint: ${paintLabel.slice(0, 42)}`, 18, 73);
 
   doc.text(`Size: ${inputs.width} m (W) x ${inputs.length} m (L) | ${inputs.bayCount} Bays`, 106, 55);
   doc.text(`Height: Eave ${res.totalBuildingHeightM} m | Ridge ${res.ridgeHeightM} m (1:${inputs.roofSlopeRatio})`, 106, 61);
@@ -240,25 +244,28 @@ export async function downloadPdfQuotation(
   });
 
   // =========================================================================
-  // PAGE 3: LANDSCAPE GAD DRAWING SHEET
+  // PAGES 3..8: LANDSCAPE AUTOCAD DRAWING PACKAGE (WITH BOTTOM-RIGHT LOGO)
   // =========================================================================
-  doc.addPage('a4', 'landscape');
-  const landW = doc.internal.pageSize.getWidth();
-  const landH = doc.internal.pageSize.getHeight();
-  const gadSvg = renderCadSvg('gad', inputs, res, 'print');
-  const gadPng = await svgToPngDataUrl(gadSvg, 1800, 1230);
-  doc.addImage(gadPng, 'PNG', 8, 8, landW - 16, landH - 16);
+  const cadSheets: CadSheetType[] = [
+    'gad',
+    'base_plate_plan',
+    'cross_section',
+    'bracing_plan',
+    'purlin_plan',
+    'side_elevation',
+    'connections',
+  ];
+  for (const sheetType of cadSheets) {
+    doc.addPage('a4', 'landscape');
+    const landW = doc.internal.pageSize.getWidth();
+    const landH = doc.internal.pageSize.getHeight();
+    const sheetSvg = renderCadSvg(sheetType, inputs, res, 'print', false, logoPng?.dataUrl);
+    const sheetPng = await svgToPngDataUrl(sheetSvg, 2100, 1440);
+    doc.addImage(sheetPng, 'PNG', 6, 6, landW - 12, landH - 12);
+  }
 
   // =========================================================================
-  // PAGE 4: CONNECTIONS & BASE PLATE DETAIL DRAWING
-  // =========================================================================
-  doc.addPage('a4', 'landscape');
-  const connSvg = renderCadSvg('connections', inputs, res, 'print');
-  const connPng = await svgToPngDataUrl(connSvg, 1800, 1230);
-  doc.addImage(connPng, 'PNG', 8, 8, landW - 16, landH - 16);
-
-  // =========================================================================
-  // PAGE 5: BILL OF MATERIALS (BOM) & BOLTS SCHEDULE
+  // FINAL PAGE: BILL OF MATERIALS (BOM), FLANGE BRACING & BOLTS SCHEDULE
   // =========================================================================
   doc.addPage('a4', 'portrait');
   doc.setFillColor(15, 23, 42);
@@ -309,8 +316,25 @@ export async function downloadPdfQuotation(
 
   const afterBoltsY = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 7;
 
+  const fb = res.flangeBracing;
   autoTable(doc, {
     startY: afterBoltsY,
+    head: [['Flange Bracing (Raker Angle) Parameter', 'Calculated Value', 'Engineering Basis']],
+    body: [
+      ['Angle Profile & Unit Weight', `${fb.profile} (${fb.kgPerM} kg/m)`, 'Inner compression flange lateral restraint'],
+      ['Rafter Braces / Frame', `${fb.rafterBracesPerFrame} nos`, `${fb.purlinCountPerFrame} purlins (every ${fb.rafterInterval === 1 ? '1st' : fb.rafterInterval === 2 ? '2nd' : '3rd'} purlin)`],
+      ['Column Braces / Frame', `${fb.colBracesPerFrame} nos`, `${fb.colBracesPerCol} girts x 2 cols x 2 sides`],
+      ['Total Flange Bracing Weight', `${fb.totalQty} nos | ${fb.totalLengthM} m | ${fb.totalWeightKg} kg`, `Avg len ${fb.avgBraceLengthM}m + ${fb.gussetPlatesKg} kg gussets + ${fb.boltsQty} M12 bolts`],
+    ],
+    theme: 'grid',
+    headStyles: { fillColor: [88, 28, 135], textColor: 255, fontSize: 8 },
+    bodyStyles: { fontSize: 7.5 },
+  });
+
+  const afterFbY = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 7;
+
+  autoTable(doc, {
+    startY: afterFbY,
     head: [['Mark', 'Member / Component', 'Specification', 'Qty', 'Len (m)', 'kg/ea', 'Total kg']],
     body: res.bomItems.map((b) => [
       b.mark,

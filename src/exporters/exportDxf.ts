@@ -1,3 +1,4 @@
+import { isCurveRoofFrame, isMonoSlopeFrame } from '../engine/pebCalculator';
 import type { EstimationResult, ProjectInputs } from '../types/peb';
 
 interface DxfLine {
@@ -27,6 +28,7 @@ const LAYERS: Array<{ name: string; color: number }> = [
   { name: 'BRACING', color: 1 },
   { name: 'DECKING', color: 2 },
   { name: 'SHUTTERS', color: 30 },
+  { name: 'MONITOR', color: 140 },
   { name: 'GUTTERS', color: 4 },
   { name: 'DADO_WALL', color: 32 },
   { name: 'FOOTINGS', color: 9 },
@@ -81,60 +83,92 @@ export function generateDxfContent(inputs: ProjectInputs, res: EstimationResult)
   const texts: DxfText[] = [];
 
   const W = inputs.width;
+  const totalW = res.effectiveTotalWidthM;
   const L = inputs.length;
   const bays = Math.max(1, Math.round(inputs.bayCount));
   const bayLen = L / bays;
   const H = res.totalBuildingHeightM;
   const ridgeH = res.ridgeHeightM;
-  const isMono = inputs.frameType === 'mono_slope';
+  const ft = inputs.frameType;
+  const isMono = isMonoSlopeFrame(ft);
+  const isCurve = isCurveRoofFrame(ft);
+  const isMultiGable = ft === 'multi_gable';
+  const isLeanTo = ft === 'lean_to';
+  const gableCount = isMultiGable ? Math.max(2, Math.min(4, Math.round(inputs.gableCount || 2))) : 1;
 
   // --- 1. ROOF FRAMING PLAN ---
-  texts.push({ layer: 'TEXT', x: 0, y: W + 4, height: 1.2, text: `${inputs.companyName} | ${inputs.projectCode} - ROOF FRAMING PLAN (${W}m x ${L}m)` });
+  texts.push({
+    layer: 'TEXT',
+    x: 0,
+    y: totalW + 4,
+    height: 1.2,
+    text: `${inputs.companyName} | ${inputs.projectCode} - ROOF FRAMING PLAN (${totalW}m x ${L}m)`,
+  });
 
   for (let i = 0; i <= bays; i++) {
     const x = i * bayLen;
-    lines.push({ layer: 'GRID', x1: x, y1: -2, x2: x, y2: W + 2 });
-    lines.push({ layer: 'RAFTERS', x1: x, y1: 0, x2: x, y2: W });
+    lines.push({ layer: 'GRID', x1: x, y1: -2, x2: x, y2: totalW + 2 });
+    lines.push({ layer: 'RAFTERS', x1: x, y1: 0, x2: x, y2: totalW });
     texts.push({ layer: 'TEXT', x: x - 0.3, y: -3.2, height: 0.7, text: String(i + 1) });
   }
 
   lines.push({ layer: 'RAFTERS', x1: 0, y1: 0, x2: L, y2: 0 });
-  lines.push({ layer: 'RAFTERS', x1: 0, y1: W, x2: L, y2: W });
+  lines.push({ layer: 'RAFTERS', x1: 0, y1: totalW, x2: L, y2: totalW });
   if (!isMono) {
     lines.push({ layer: 'GRID', x1: 0, y1: W / 2, x2: L, y2: W / 2 });
   }
 
-  const purlinCount = Math.max(4, Math.ceil(W / Math.max(0.8, inputs.purlinSpacingM)));
+  const purlinCount = Math.max(4, Math.ceil(totalW / Math.max(0.8, inputs.purlinSpacingM)));
   for (let p = 1; p < purlinCount; p++) {
-    const y = (p / purlinCount) * W;
+    const y = (p / purlinCount) * totalW;
     lines.push({ layer: 'PURLINS', x1: 0, y1: y, x2: L, y2: y });
   }
 
-  const bracedBays = Math.min(bays, Math.max(1, inputs.bracedBayPairs));
-  const braceSegs = Math.max(2, Math.round(W / 6));
-  const bracedIndices = new Set<number>([0]);
-  if (bracedBays >= 2 && bays >= 2) bracedIndices.add(bays - 1);
+  // Roof Monitor Footprint
+  if (res.roofMonitor.enabled) {
+    const mw = res.roofMonitor.widthM;
+    const ml = res.roofMonitor.lengthM;
+    const mx1 = (L - ml) / 2;
+    const mx2 = mx1 + ml;
+    const my1 = W / 2 - mw / 2;
+    const my2 = W / 2 + mw / 2;
+    lines.push({ layer: 'MONITOR', x1: mx1, y1: my1, x2: mx2, y2: my1 });
+    lines.push({ layer: 'MONITOR', x1: mx1, y1: my2, x2: mx2, y2: my2 });
+    lines.push({ layer: 'MONITOR', x1: mx1, y1: my1, x2: mx1, y2: my2 });
+    lines.push({ layer: 'MONITOR', x1: mx2, y1: my1, x2: mx2, y2: my2 });
+    texts.push({ layer: 'MONITOR', x: mx1 + 1, y: W / 2, height: 0.6, text: `MONITOR ${mw}x${res.roofMonitor.heightM}m` });
+  }
 
-  for (const bi of bracedIndices) {
+  // User-configured X-Bracing on Plan
+  const braceSegs = Math.max(2, Math.round(W / 6));
+  for (const br of res.resolvedBracings) {
+    const bi = Math.min(bays, Math.max(1, br.bayIndex)) - 1;
     const x1 = bi * bayLen;
     const x2 = (bi + 1) * bayLen;
-    for (let s = 0; s < braceSegs; s++) {
-      const y1 = (s / braceSegs) * W;
-      const y2 = ((s + 1) / braceSegs) * W;
-      lines.push({ layer: 'BRACING', x1, y1, x2, y2 });
-      lines.push({ layer: 'BRACING', x1, y1: y2, x2, y2: y1 });
+    if (br.location === 'roof_and_walls' || br.location === 'roof_only') {
+      for (let s = 0; s < braceSegs; s++) {
+        const y1 = (s / braceSegs) * W;
+        const y2 = ((s + 1) / braceSegs) * W;
+        lines.push({ layer: 'BRACING', x1, y1, x2, y2 });
+        lines.push({ layer: 'BRACING', x1, y1: y2, x2, y2: y1 });
+      }
     }
   }
 
-  // Mark shutters in Roof Plan
+  // Shutters & Canopies in Roof Plan
   for (const sh of inputs.shutters) {
     if (sh.wall === 'left' || sh.wall === 'right') {
       const bayIdx = Math.min(bays, Math.max(1, sh.bayIndex)) - 1;
       const cx = (bayIdx + 0.5) * bayLen;
-      const sy = sh.wall === 'left' ? 0 : W;
+      const sy = sh.wall === 'left' ? 0 : totalW;
       lines.push({ layer: 'SHUTTERS', x1: cx - sh.widthM / 2, y1: sy - 0.4, x2: cx + sh.widthM / 2, y2: sy - 0.4 });
       lines.push({ layer: 'SHUTTERS', x1: cx - sh.widthM / 2, y1: sy + 0.4, x2: cx + sh.widthM / 2, y2: sy + 0.4 });
-      texts.push({ layer: 'SHUTTERS', x: cx - 1, y: sy + (sh.wall === 'left' ? -1.4 : 1.0), height: 0.55, text: sh.label });
+      if (sh.hasCanopy) {
+        const proj = sh.canopyProjectionM ?? 1.2;
+        const cy = sh.wall === 'left' ? sy - proj : sy + proj;
+        lines.push({ layer: 'SHUTTERS', x1: cx - sh.widthM / 2 - 0.3, y1: cy, x2: cx + sh.widthM / 2 + 0.3, y2: cy });
+      }
+      texts.push({ layer: 'SHUTTERS', x: cx - 1, y: sy + (sh.wall === 'left' ? -1.8 : 1.2), height: 0.55, text: sh.label });
     } else {
       const sx = sh.wall === 'front' ? 0 : L;
       const cy = (Math.min(3, Math.max(1, sh.bayIndex)) / 4) * W;
@@ -147,33 +181,65 @@ export function generateDxfContent(inputs: ProjectInputs, res: EstimationResult)
   // --- 2. TYPICAL CROSS SECTION ---
   const csY = -(ridgeH + 14);
   texts.push({ layer: 'TEXT', x: 0, y: csY + ridgeH + 2.5, height: 1.2, text: `TYPICAL CROSS SECTION (EAVE ${H}m / RIDGE ${ridgeH}m)` });
-  lines.push({ layer: 'GRID', x1: -2, y1: csY, x2: W + 2, y2: csY });
+  lines.push({ layer: 'GRID', x1: -2, y1: csY, x2: totalW + 2, y2: csY });
   lines.push({ layer: 'COLUMNS', x1: 0, y1: csY, x2: 0, y2: csY + H });
   lines.push({ layer: 'COLUMNS', x1: W, y1: csY, x2: W, y2: csY + (isMono ? ridgeH : H) });
+
   for (let ic = 1; ic <= res.interiorColumnLines; ic++) {
     const ix = (ic / (res.interiorColumnLines + 1)) * W;
     const ih = isMono ? H + (ridgeH - H) * (ix / W) : H + (ridgeH - H) * (1 - Math.abs(ix - W / 2) / (W / 2));
     lines.push({ layer: 'COLUMNS', x1: ix, y1: csY, x2: ix, y2: csY + ih });
   }
-  if (isMono) {
+
+  if (isCurve) {
+    const segs = 12;
+    for (let s = 0; s < segs; s++) {
+      const x1 = (s / segs) * W;
+      const x2 = ((s + 1) / segs) * W;
+      const u1 = (x1 - W / 2) / (W / 2);
+      const u2 = (x2 - W / 2) / (W / 2);
+      lines.push({
+        layer: 'RAFTERS',
+        x1,
+        y1: csY + H + (ridgeH - H) * (1 - u1 * u1),
+        x2,
+        y2: csY + H + (ridgeH - H) * (1 - u2 * u2),
+      });
+    }
+  } else if (isMultiGable) {
+    const subW = W / gableCount;
+    for (let g = 0; g < gableCount; g++) {
+      const gx = g * subW;
+      lines.push({ layer: 'RAFTERS', x1: gx, y1: csY + H, x2: gx + subW / 2, y2: csY + ridgeH });
+      lines.push({ layer: 'RAFTERS', x1: gx + subW / 2, y1: csY + ridgeH, x2: gx + subW, y2: csY + H });
+    }
+  } else if (isMono) {
     lines.push({ layer: 'RAFTERS', x1: 0, y1: csY + H, x2: W, y2: csY + ridgeH });
   } else {
     lines.push({ layer: 'RAFTERS', x1: 0, y1: csY + H, x2: W / 2, y2: csY + ridgeH });
     lines.push({ layer: 'RAFTERS', x1: W / 2, y1: csY + ridgeH, x2: W, y2: csY + H });
   }
 
-  if (inputs.buildingType === 'multistorey') {
-    for (let fl = 1; fl < inputs.floorCount; fl++) {
-      const fy = csY + fl * inputs.eaveHeight;
-      lines.push({ layer: 'DECKING', x1: 0, y1: fy, x2: W, y2: fy });
-    }
-  } else if (inputs.includeDecking) {
-    const fy = csY + Math.min(H * 0.55, 3.6);
-    lines.push({ layer: 'DECKING', x1: 0, y1: fy, x2: Math.min(W, inputs.deckingWidth), y2: fy });
+  if (isLeanTo) {
+    const ltEaveH = inputs.leanToEaveHeightM || 4.2;
+    const ltTopH = Math.min(H - 0.1, ltEaveH + (inputs.leanToWidthM || 8) / Math.max(4, inputs.leanToSlopeRatio || 10));
+    lines.push({ layer: 'COLUMNS', x1: totalW, y1: csY, x2: totalW, y2: csY + ltEaveH });
+    lines.push({ layer: 'RAFTERS', x1: W, y1: csY + ltTopH, x2: totalW, y2: csY + ltEaveH });
+  }
+
+  if (res.roofMonitor.enabled) {
+    const mw = res.roofMonitor.widthM;
+    const mh = res.roofMonitor.heightM;
+    const mx1 = W / 2 - mw / 2;
+    const mx2 = W / 2 + mw / 2;
+    lines.push({ layer: 'MONITOR', x1: mx1, y1: csY + ridgeH, x2: mx1, y2: csY + ridgeH + mh });
+    lines.push({ layer: 'MONITOR', x1: mx2, y1: csY + ridgeH, x2: mx2, y2: csY + ridgeH + mh });
+    lines.push({ layer: 'MONITOR', x1: mx1, y1: csY + ridgeH + mh, x2: W / 2, y2: csY + ridgeH + mh + mw * 0.12 });
+    lines.push({ layer: 'MONITOR', x1: W / 2, y1: csY + ridgeH + mh + mw * 0.12, x2: mx2, y2: csY + ridgeH + mh });
   }
 
   // --- 3. SIDE WALL ELEVATION ---
-  const swX = W + 12;
+  const swX = totalW + 12;
   texts.push({ layer: 'TEXT', x: swX, y: csY + ridgeH + 2.5, height: 1.2, text: `SIDE WALL FRAMING ELEVATION (${L}m)` });
   lines.push({ layer: 'GRID', x1: swX - 2, y1: csY, x2: swX + L + 2, y2: csY });
   for (let i = 0; i <= bays; i++) {
@@ -185,38 +251,14 @@ export function generateDxfContent(inputs: ProjectInputs, res: EstimationResult)
     const gy = csY + (g / (inputs.girtLinesPerWall + 1)) * H;
     lines.push({ layer: 'GIRTS', x1: swX, y1: gy, x2: swX + L, y2: gy });
   }
-  for (const bi of bracedIndices) {
+  for (const br of res.resolvedBracings) {
+    if (br.location === 'roof_only') continue;
+    const bi = Math.min(bays, Math.max(1, br.bayIndex)) - 1;
     const x1 = swX + bi * bayLen;
     const x2 = swX + (bi + 1) * bayLen;
     lines.push({ layer: 'BRACING', x1, y1: csY, x2, y2: csY + H });
     lines.push({ layer: 'BRACING', x1, y1: csY + H, x2, y2: csY });
   }
-  for (const sh of inputs.shutters.filter((s) => s.wall === 'left' || s.wall === 'right')) {
-    const bayIdx = Math.min(bays, Math.max(1, sh.bayIndex)) - 1;
-    const cx = swX + (bayIdx + 0.5) * bayLen;
-    const sx1 = cx - sh.widthM / 2;
-    const sx2 = cx + sh.widthM / 2;
-    lines.push({ layer: 'SHUTTERS', x1: sx1, y1: csY, x2: sx1, y2: csY + sh.heightM });
-    lines.push({ layer: 'SHUTTERS', x1: sx1, y1: csY + sh.heightM, x2: sx2, y2: csY + sh.heightM });
-    lines.push({ layer: 'SHUTTERS', x1: sx2, y1: csY + sh.heightM, x2: sx2, y2: csY });
-    texts.push({ layer: 'SHUTTERS', x: cx - 1, y: csY + sh.heightM / 2, height: 0.6, text: `${sh.label} (${sh.widthM}x${sh.heightM})` });
-  }
-
-  // --- 4. TRUE 3D WIREFRAME ---
-  const isoX = L + 20;
-  for (let i = 0; i <= bays; i++) {
-    const x = isoX + i * bayLen;
-    lines.push({ layer: 'COLUMNS', x1: x, y1: 0, z1: 0, x2: x, y2: 0, z2: H });
-    lines.push({ layer: 'COLUMNS', x1: x, y1: W, z1: 0, x2: x, y2: W, z2: isMono ? ridgeH : H });
-    if (isMono) {
-      lines.push({ layer: 'RAFTERS', x1: x, y1: 0, z1: H, x2: x, y2: W, z2: ridgeH });
-    } else {
-      lines.push({ layer: 'RAFTERS', x1: x, y1: 0, z1: H, x2: x, y2: W / 2, z2: ridgeH });
-      lines.push({ layer: 'RAFTERS', x1: x, y1: W / 2, z1: ridgeH, x2: x, y2: W, z2: H });
-    }
-  }
-  lines.push({ layer: 'RAFTERS', x1: isoX, y1: 0, z1: H, x2: isoX + L, y2: 0, z2: H });
-  lines.push({ layer: 'RAFTERS', x1: isoX, y1: W, z1: isMono ? ridgeH : H, x2: isoX + L, y2: W, z2: isMono ? ridgeH : H });
 
   return buildDxfString(lines, texts);
 }
