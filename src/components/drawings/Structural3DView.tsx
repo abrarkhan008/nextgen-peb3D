@@ -3,7 +3,15 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { Camera, Eye, EyeOff, Layers, RotateCcw, Sparkles } from 'lucide-react';
 import { isCurveRoofFrame, isMonoSlopeFrame } from '../../engine/pebCalculator';
-import type { EstimationResult, ProjectInputs, ShutterItem } from '../../types/peb';
+import type { EstimationResult, ProjectInputs } from '../../types/peb';
+import {
+  createBasePlateAssembly,
+  createBoltedConnectionPlate,
+  createMemberMesh,
+  createOpeningMesh,
+  createTaperedIGirder,
+  createTurboVentMesh,
+} from './structural3dHelpers';
 
 export interface Structural3DHandle {
   captureDataUrl: () => string | null;
@@ -15,66 +23,6 @@ interface Props {
 }
 
 type ViewSheetMode = 'frame' | 'roof_only' | 'complete';
-
-function createMemberMesh(
-  p1: THREE.Vector3,
-  p2: THREE.Vector3,
-  thicknessX: number,
-  thicknessZ: number,
-  material: THREE.Material
-): THREE.Mesh {
-  const dir = new THREE.Vector3().subVectors(p2, p1);
-  const len = Math.max(0.01, dir.length());
-  const geom = new THREE.BoxGeometry(thicknessX, len, thicknessZ);
-  const mesh = new THREE.Mesh(geom, material);
-  const mid = new THREE.Vector3().addVectors(p1, p2).multiplyScalar(0.5);
-  mesh.position.copy(mid);
-  const up = new THREE.Vector3(0, 1, 0);
-  const quat = new THREE.Quaternion().setFromUnitVectors(up, dir.clone().normalize());
-  mesh.quaternion.copy(quat);
-  return mesh;
-}
-
-function createTaperedIGirder(
-  p1: THREE.Vector3,
-  p2: THREE.Vector3,
-  depthStartM: number,
-  depthEndM: number,
-  flangeWidthM: number,
-  flangeThkM: number,
-  webThkM: number,
-  inwardNormal: THREE.Vector3,
-  steelMat: THREE.Material
-): THREE.Group {
-  const grp = new THREE.Group();
-  const dir = new THREE.Vector3().subVectors(p2, p1);
-  const len = Math.max(0.05, dir.length());
-  const uDir = dir.clone().normalize();
-  const n = inwardNormal.clone().normalize();
-  const side = new THREE.Vector3().crossVectors(uDir, n).normalize();
-  const basis = new THREE.Matrix4().makeBasis(n, uDir, side);
-
-  const shape = new THREE.Shape();
-  shape.moveTo(0, 0);
-  shape.lineTo(depthStartM, 0);
-  shape.lineTo(depthEndM, len);
-  shape.lineTo(0, len);
-  shape.closePath();
-
-  const webGeom = new THREE.ExtrudeGeometry(shape, { depth: webThkM, bevelEnabled: false, steps: 1 });
-  webGeom.translate(0, 0, -webThkM / 2);
-  const webMesh = new THREE.Mesh(webGeom, steelMat);
-  webMesh.applyMatrix4(basis);
-  webMesh.position.copy(p1);
-  grp.add(webMesh);
-
-  grp.add(createMemberMesh(p1, p2, flangeThkM, flangeWidthM, steelMat));
-  const ip1 = p1.clone().addScaledVector(n, depthStartM);
-  const ip2 = p2.clone().addScaledVector(n, depthEndM);
-  grp.add(createMemberMesh(ip1, ip2, flangeThkM, flangeWidthM, steelMat));
-
-  return grp;
-}
 
 function createCorrugatedTexture(hexColor: string, repeatX: number, repeatY: number): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
@@ -121,7 +69,7 @@ function createMasonryTexture(hexColor: string, repeatX: number, repeatY: number
   ctx.fillStyle = hexColor;
   ctx.fillRect(0, 0, 128, 128);
 
-  ctx.strokeStyle = 'rgba(15, 23, 42, 0.22)';
+  ctx.strokeStyle = 'rgba(15, 23, 42, 0.25)';
   ctx.lineWidth = 1.5;
   const rows = 8;
   const rowH = 128 / rows;
@@ -147,104 +95,6 @@ function createMasonryTexture(hexColor: string, repeatX: number, repeatY: number
   return tex;
 }
 
-function createShutterMesh(
-  sh: ShutterItem,
-  inputs: ProjectInputs,
-  res: EstimationResult,
-  bayLen: number,
-  frameMat: THREE.Material,
-  slatMat: THREE.Material,
-  canopyMat: THREE.Material,
-  centerOffsetX: number
-): THREE.Group {
-  const grp = new THREE.Group();
-  const W = inputs.width;
-  const L = inputs.length;
-  const bays = Math.max(1, Math.round(inputs.bayCount));
-  const H = res.totalBuildingHeightM;
-  const isLeanTo = inputs.frameType === 'lean_to';
-  const ltW = isLeanTo ? Math.max(3, inputs.leanToWidthM || 8) : 0;
-
-  const shW = Math.min(bayLen - 0.3, sh.widthM);
-  const shH = Math.min(H - 0.35, sh.heightM);
-  const isPersonnel = sh.type === 'personnel_door';
-
-  const jambLeft = new THREE.Mesh(new THREE.BoxGeometry(0.14, shH, 0.22), frameMat);
-  jambLeft.position.set(-shW / 2 - 0.05, shH / 2, 0);
-  grp.add(jambLeft);
-
-  const jambRight = new THREE.Mesh(new THREE.BoxGeometry(0.14, shH, 0.22), frameMat);
-  jambRight.position.set(shW / 2 + 0.05, shH / 2, 0);
-  grp.add(jambRight);
-
-  const hoodH = isPersonnel ? 0.14 : 0.38;
-  const hood = new THREE.Mesh(new THREE.BoxGeometry(shW + 0.26, hoodH, 0.32), frameMat);
-  hood.position.set(0, shH + hoodH / 2 - 0.04, 0);
-  grp.add(hood);
-
-  const curtain = new THREE.Mesh(new THREE.BoxGeometry(shW, shH, 0.08), slatMat);
-  curtain.position.set(0, shH / 2, 0);
-  grp.add(curtain);
-
-  if (!isPersonnel) {
-    const slatCount = Math.max(6, Math.round(shH * 3.5));
-    const ribMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.45, roughness: 0.5 });
-    for (let s = 1; s < slatCount; s++) {
-      const sy = (s / slatCount) * shH;
-      const rib = new THREE.Mesh(new THREE.BoxGeometry(shW - 0.04, 0.025, 0.11), ribMat);
-      rib.position.set(0, sy, 0);
-      grp.add(rib);
-    }
-  }
-
-  // Rolling Shutter Canopy
-  if (sh.hasCanopy) {
-    const proj = Math.max(0.6, sh.canopyProjectionM ?? 1.2);
-    const cWidth = shW + 0.6;
-    const canopyY = shH + hoodH + 0.08;
-
-    const canopySheet = new THREE.Mesh(new THREE.BoxGeometry(cWidth, 0.06, proj), canopyMat);
-    canopySheet.position.set(0, canopyY - 0.08, proj / 2 + 0.05);
-    canopySheet.rotation.x = 0.14;
-    grp.add(canopySheet);
-
-    for (const bx of [-cWidth / 2 + 0.15, cWidth / 2 - 0.15]) {
-      grp.add(
-        createMemberMesh(
-          new THREE.Vector3(bx, canopyY - 0.38, 0.06),
-          new THREE.Vector3(bx, canopyY - 0.12, proj),
-          0.07,
-          0.09,
-          frameMat
-        )
-      );
-    }
-  }
-
-  if (sh.wall === 'left') {
-    const bayIdx = Math.min(bays, Math.max(1, sh.bayIndex)) - 1;
-    const zPos = -L / 2 + (bayIdx + 0.5) * bayLen;
-    grp.position.set(centerOffsetX - W / 2 - 0.12, 0, zPos);
-    grp.rotation.y = -Math.PI / 2;
-  } else if (sh.wall === 'right') {
-    const bayIdx = Math.min(bays, Math.max(1, sh.bayIndex)) - 1;
-    const zPos = -L / 2 + (bayIdx + 0.5) * bayLen;
-    grp.position.set(centerOffsetX + W / 2 + ltW + 0.12, 0, zPos);
-    grp.rotation.y = Math.PI / 2;
-  } else if (sh.wall === 'front') {
-    const posFrac = Math.min(3, Math.max(1, sh.bayIndex)) / 4;
-    const xPos = centerOffsetX - W / 2 + posFrac * W;
-    grp.position.set(xPos, 0, L / 2 + 0.12);
-  } else {
-    const posFrac = Math.min(3, Math.max(1, sh.bayIndex)) / 4;
-    const xPos = centerOffsetX - W / 2 + posFrac * W;
-    grp.position.set(xPos, 0, -L / 2 - 0.12);
-    grp.rotation.y = Math.PI;
-  }
-
-  return grp;
-}
-
 export const Structural3DView = forwardRef<Structural3DHandle, Props>(({ inputs, res }, ref) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
@@ -257,6 +107,7 @@ export const Structural3DView = forwardRef<Structural3DHandle, Props>(({ inputs,
   const [showBracing, setShowBracing] = useState(true);
   const [showDecking, setShowDecking] = useState(true);
   const [showBoltsBase, setShowBoltsBase] = useState(true);
+  const [showSagFlange, setShowSagFlange] = useState(true);
 
   useImperativeHandle(ref, () => ({
     captureDataUrl: () => {
@@ -288,7 +139,8 @@ export const Structural3DView = forwardRef<Structural3DHandle, Props>(({ inputs,
     if (!container) return;
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(sheetMode === 'frame' ? '#080e1a' : '#0c1628');
+    scene.background = new THREE.Color(sheetMode === 'frame' ? '#070d18' : '#0b1424');
+    scene.fog = new THREE.FogExp2(sheetMode === 'frame' ? '#070d18' : '#0b1424', 0.0022);
     sceneRef.current = scene;
 
     const widthPx = container.clientWidth || 900;
@@ -303,6 +155,8 @@ export const Structural3DView = forwardRef<Structural3DHandle, Props>(({ inputs,
     renderer.setSize(widthPx, heightPx);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.shadowMap.enabled = true;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.08;
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
     rendererRef.current = renderer;
@@ -314,12 +168,13 @@ export const Structural3DView = forwardRef<Structural3DHandle, Props>(({ inputs,
     controls.update();
     controlsRef.current = controls;
 
-    scene.add(new THREE.HemisphereLight(0xe0f2fe, 0x1e293b, 0.95));
-    const sun = new THREE.DirectionalLight(0xffffff, 1.15);
-    sun.position.set(50, 80, 55);
+    // Realistic 3-Point Industrial Studio Lighting
+    scene.add(new THREE.HemisphereLight(0xe0f2fe, 0x1e293b, 1.05));
+    const sun = new THREE.DirectionalLight(0xfffbeb, 1.35);
+    sun.position.set(55, 85, 60);
     scene.add(sun);
-    const rim = new THREE.DirectionalLight(0x38bdf8, 0.4);
-    rim.position.set(-45, 25, -45);
+    const rim = new THREE.DirectionalLight(0x38bdf8, 0.52);
+    rim.position.set(-48, 30, -48);
     scene.add(rim);
 
     const W = inputs.width;
@@ -341,15 +196,15 @@ export const Structural3DView = forwardRef<Structural3DHandle, Props>(({ inputs,
     const ltTopH = isLeanTo
       ? Math.min(H - 0.1, ltEaveH + ltW / Math.max(4, inputs.leanToSlopeRatio || 10))
       : 0;
-    // Center main building + lean-to around X=0
     const mainCenterX = isLeanTo ? -ltW / 2 : 0;
     const xLeft = mainCenterX - W / 2;
     const xRight = mainCenterX + W / 2;
     const xOuterRight = xRight + ltW;
 
+    // Concrete Industrial Plinth Slab + Control Joint Lines
     const plinth = new THREE.Mesh(
-      new THREE.BoxGeometry(totalW + 2.2, 0.22, L + 2.2),
-      new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.9 })
+      new THREE.BoxGeometry(totalW + 2.4, 0.22, L + 2.4),
+      new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.88, metalness: 0.05 })
     );
     plinth.position.set(0, -0.11, 0);
     scene.add(plinth);
@@ -361,19 +216,39 @@ export const Structural3DView = forwardRef<Structural3DHandle, Props>(({ inputs,
 
     const primarySteelMat = new THREE.MeshStandardMaterial({
       color: new THREE.Color(inputs.steelColor || '#0284c7'),
-      metalness: 0.55,
-      roughness: 0.32,
+      metalness: 0.58,
+      roughness: 0.30,
     });
-    const secondaryMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.55, roughness: 0.38 });
+    const centerRafterMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(inputs.steelColor || '#0284c7').lerp(new THREE.Color('#38bdf8'), 0.28),
+      metalness: 0.60,
+      roughness: 0.28,
+    });
+    const secondaryMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.58, roughness: 0.35 });
+    const lapMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, metalness: 0.65, roughness: 0.3 });
     const girtMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.5, roughness: 0.42 });
-    const braceMat = new THREE.MeshStandardMaterial({ color: 0xef4444, metalness: 0.4, roughness: 0.4 });
-    const boltMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.75, roughness: 0.25 });
-    const basePlateMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.65, roughness: 0.3 });
+    const braceMat = new THREE.MeshStandardMaterial({ color: 0xef4444, metalness: 0.45, roughness: 0.38 });
+    const sagRodMat = new THREE.MeshStandardMaterial({ color: 0xfde047, metalness: 0.72, roughness: 0.25 });
+    const flangeBraceMat = new THREE.MeshStandardMaterial({ color: 0xc084fc, metalness: 0.55, roughness: 0.32 });
+    const boltMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.8, roughness: 0.22 });
+    const connPlateMat = new THREE.MeshStandardMaterial({ color: 0xf97316, metalness: 0.68, roughness: 0.28 });
+    const stiffenerMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, metalness: 0.62, roughness: 0.3 });
+    const cleatMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.65, roughness: 0.3 });
+    const basePlateMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.68, roughness: 0.28 });
     const footingMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.9 });
+    const groutMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.85 });
     const gutterMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, metalness: 0.6, roughness: 0.3 });
     const pipeMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.35, roughness: 0.4 });
     const craneMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.6, roughness: 0.32 });
     const monitorMat = new THREE.MeshStandardMaterial({ color: 0x2dd4bf, metalness: 0.45, roughness: 0.38 });
+    const glassMat = new THREE.MeshStandardMaterial({
+      color: 0x7dd3fc,
+      metalness: 0.25,
+      roughness: 0.12,
+      transparent: true,
+      opacity: 0.68,
+      side: THREE.DoubleSide,
+    });
     const deckMat = new THREE.MeshStandardMaterial({
       color: 0xfbbf24,
       transparent: true,
@@ -389,27 +264,27 @@ export const Structural3DView = forwardRef<Structural3DHandle, Props>(({ inputs,
 
     const roofCladMat = new THREE.MeshStandardMaterial({
       map: roofTex,
-      metalness: 0.35,
-      roughness: 0.42,
+      metalness: 0.38,
+      roughness: 0.38,
       side: THREE.DoubleSide,
       transparent: sheetMode === 'frame',
-      opacity: sheetMode === 'frame' ? 0.12 : 0.97,
+      opacity: sheetMode === 'frame' ? 0.08 : 0.97,
     });
     const wallCladMat = new THREE.MeshStandardMaterial({
       map: wallTex,
-      metalness: 0.28,
-      roughness: 0.48,
+      metalness: 0.30,
+      roughness: 0.45,
       side: THREE.DoubleSide,
       transparent: sheetMode !== 'complete',
-      opacity: sheetMode === 'complete' ? 0.96 : 0.08,
+      opacity: sheetMode === 'complete' ? 0.96 : 0.06,
     });
     const gableCladMat = new THREE.MeshStandardMaterial({
       map: gableTex,
-      metalness: 0.28,
-      roughness: 0.48,
+      metalness: 0.30,
+      roughness: 0.45,
       side: THREE.DoubleSide,
       transparent: sheetMode !== 'complete',
-      opacity: sheetMode === 'complete' ? 0.96 : 0.08,
+      opacity: sheetMode === 'complete' ? 0.96 : 0.06,
     });
     const canopyMat = new THREE.MeshStandardMaterial({
       color: new THREE.Color(inputs.roofSheetColor || '#1d4ed8'),
@@ -422,7 +297,7 @@ export const Structural3DView = forwardRef<Structural3DHandle, Props>(({ inputs,
     const dadoMat = new THREE.MeshStandardMaterial({ map: dadoTex, roughness: 0.88, metalness: 0.05 });
     const copingMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.8 });
 
-    const shutterFrameMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.5, roughness: 0.4 });
+    const shutterFrameMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.55, roughness: 0.35 });
     const shutterSlatMat = new THREE.MeshStandardMaterial({ color: 0xd97706, metalness: 0.45, roughness: 0.4 });
 
     const colD1 = Math.max(0.28, inputs.colWebDepthStartMm / 1000);
@@ -436,6 +311,11 @@ export const Structural3DView = forwardRef<Structural3DHandle, Props>(({ inputs,
     const rafFlW = Math.max(0.15, inputs.rafFlangeWidthMm / 1000);
     const rafFlT = Math.max(0.025, inputs.rafFlangeThkMm / 1000);
     const rafWebT = Math.max(0.018, inputs.rafWebThkMm / 1000);
+
+    const includeStiffeners = Boolean(inputs.includeWebStiffeners ?? true);
+    const colStfCount = includeStiffeners ? Math.max(1, inputs.colStiffenersPerCol ?? 3) : 0;
+    const rafStfCount = includeStiffeners ? Math.max(1, inputs.rafStiffenersPerSide ?? 4) : 0;
+    const stfThkM = Math.max(0.016, (inputs.stiffenerThkMm ?? 10) / 1000);
 
     const roofYAtX = (xWorld: number) => {
       const xm = xWorld - xLeft;
@@ -464,7 +344,11 @@ export const Structural3DView = forwardRef<Structural3DHandle, Props>(({ inputs,
     const modelGroup = new THREE.Group();
     scene.add(modelGroup);
 
-    // 1. PORTAL FRAMES
+    const partsPerSide = res.rafterChain.partsPerSide;
+    const hasCenterRafter = res.rafterChain.includeCenterRafter;
+    const centerHalfSpan = hasCenterRafter ? res.rafterChain.centerRafterSpanM / 2 : 0;
+
+    // 1. PORTAL FRAMES + STIFFENERS + CONNECTION PLATES + BOLTS + BASE PLATES
     for (let i = 0; i <= bays; i++) {
       const z = -L / 2 + i * bayLen;
       const leftBase = new THREE.Vector3(xLeft, 0, z);
@@ -472,16 +356,34 @@ export const Structural3DView = forwardRef<Structural3DHandle, Props>(({ inputs,
       const rightBase = new THREE.Vector3(xRight, 0, z);
       const rightTop = new THREE.Vector3(xRight, isMono ? ridgeH : H, z);
 
-      modelGroup.add(createTaperedIGirder(leftBase, leftTop, colD1, colD2, colFlW, colFlT, colWebT, new THREE.Vector3(1, 0, 0), primarySteelMat));
-      modelGroup.add(createTaperedIGirder(rightBase, rightTop, colD1, colD2, colFlW, colFlT, colWebT, new THREE.Vector3(-1, 0, 0), primarySteelMat));
+      // Tapered Columns with Web Stiffeners
+      modelGroup.add(
+        createTaperedIGirder(
+          leftBase, leftTop, colD1, colD2, colFlW, colFlT, colWebT,
+          new THREE.Vector3(1, 0, 0), primarySteelMat, colStfCount, stiffenerMat, stfThkM
+        )
+      );
+      modelGroup.add(
+        createTaperedIGirder(
+          rightBase, rightTop, colD1, colD2, colFlW, colFlT, colWebT,
+          new THREE.Vector3(-1, 0, 0), primarySteelMat, colStfCount, stiffenerMat, stfThkM
+        )
+      );
 
+      // Interior Columns + Base Plates
       for (let ic = 1; ic <= res.interiorColumnLines; ic++) {
         const frac = ic / (res.interiorColumnLines + 1);
         const ix = xLeft + frac * W;
         const iy = roofYAtX(ix);
         modelGroup.add(createMemberMesh(new THREE.Vector3(ix, 0, z), new THREE.Vector3(ix, iy, z), 0.3, 0.3, primarySteelMat));
+        if (showBoltsBase) {
+          modelGroup.add(
+            createBasePlateAssembly(ix - 0.15, z, 1, 0.3, inputs, footingMat, groutMat, basePlateMat, stiffenerMat, boltMat)
+          );
+        }
       }
 
+      // Rafters + Rafter Dividing (R1 -> R2 -> CR -> R2 -> R1) + Bolted Connection Plates
       if (isCurve) {
         const segs = 12;
         for (let s = 0; s < segs; s++) {
@@ -495,20 +397,109 @@ export const Structural3DView = forwardRef<Structural3DHandle, Props>(({ inputs,
           const gx1 = xLeft + g * subW;
           const gxMid = gx1 + subW / 2;
           const gx2 = gx1 + subW;
-          modelGroup.add(createTaperedIGirder(new THREE.Vector3(gx1, H, z), new THREE.Vector3(gxMid, ridgeH, z), rafD1, rafD2, rafFlW, rafFlT, rafWebT, new THREE.Vector3(0.1, -1, 0), primarySteelMat));
-          modelGroup.add(createTaperedIGirder(new THREE.Vector3(gx2, H, z), new THREE.Vector3(gxMid, ridgeH, z), rafD1, rafD2, rafFlW, rafFlT, rafWebT, new THREE.Vector3(-0.1, -1, 0), primarySteelMat));
+          modelGroup.add(createTaperedIGirder(new THREE.Vector3(gx1, H, z), new THREE.Vector3(gxMid, ridgeH, z), rafD1, rafD2, rafFlW, rafFlT, rafWebT, new THREE.Vector3(0.1, -1, 0), primarySteelMat, rafStfCount, stiffenerMat, stfThkM));
+          modelGroup.add(createTaperedIGirder(new THREE.Vector3(gx2, H, z), new THREE.Vector3(gxMid, ridgeH, z), rafD1, rafD2, rafFlW, rafFlT, rafWebT, new THREE.Vector3(-0.1, -1, 0), primarySteelMat, rafStfCount, stiffenerMat, stfThkM));
+          if (showBoltsBase && inputs.connRaf2ToCenter) {
+            modelGroup.add(createBoltedConnectionPlate(new THREE.Vector3(gxMid, ridgeH, z), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, -1, 0), inputs.connRaf2ToCenter, connPlateMat, boltMat));
+          }
         }
       } else if (isMono) {
-        modelGroup.add(createTaperedIGirder(leftTop, rightTop, rafD1, rafD2, rafFlW, rafFlT, rafWebT, new THREE.Vector3(0, -1, 0), primarySteelMat));
+        const slopeDir = new THREE.Vector3().subVectors(rightTop, leftTop).normalize();
+        const inNorm = new THREE.Vector3(slopeDir.y, -slopeDir.x, 0).normalize();
+        for (let p = 0; p < partsPerSide; p++) {
+          const t1 = p / partsPerSide;
+          const t2 = (p + 1) / partsPerSide;
+          const sp1 = leftTop.clone().lerp(rightTop, t1);
+          const sp2 = leftTop.clone().lerp(rightTop, t2);
+          const d1 = rafD1 + (rafD2 - rafD1) * t1;
+          const d2 = rafD1 + (rafD2 - rafD1) * t2;
+          modelGroup.add(createTaperedIGirder(sp1, sp2, d1, d2, rafFlW, rafFlT, rafWebT, inNorm, primarySteelMat, Math.max(1, Math.round(rafStfCount / partsPerSide)), stiffenerMat, stfThkM));
+          if (showBoltsBase && p > 0 && inputs.connRaf1ToRaf2) {
+            modelGroup.add(createBoltedConnectionPlate(sp1, slopeDir, inNorm, inputs.connRaf1ToRaf2, connPlateMat, boltMat));
+          }
+        }
       } else {
+        // Double Slope with R1 - R2 - (Optional Center Rafter CR) - R2 - R1
         const ridgePt = new THREE.Vector3(mainCenterX, ridgeH, z);
-        modelGroup.add(createTaperedIGirder(leftTop, ridgePt, rafD1, rafD2, rafFlW, rafFlT, rafWebT, new THREE.Vector3(0.1, -1, 0), primarySteelMat));
-        modelGroup.add(createTaperedIGirder(rightTop, ridgePt, rafD1, rafD2, rafFlW, rafFlT, rafWebT, new THREE.Vector3(-0.1, -1, 0), primarySteelMat));
+        const crLeftX = mainCenterX - centerHalfSpan;
+        const crRightX = mainCenterX + centerHalfSpan;
+        const crLeftPt = new THREE.Vector3(crLeftX, roofYAtX(crLeftX), z);
+        const crRightPt = new THREE.Vector3(crRightX, roofYAtX(crRightX), z);
+
+        const buildSlopeChain = (eavePt: THREE.Vector3, innerEndPt: THREE.Vector3, xDirSign: number) => {
+          const slopeDir = new THREE.Vector3().subVectors(innerEndPt, eavePt).normalize();
+          const inNorm = new THREE.Vector3(xDirSign * 0.1, -1, 0).normalize();
+
+          // Knee Connection Plate CP-1 (Column to Rafter 1)
+          if (showBoltsBase && inputs.connColToRaf1) {
+            const cp1Pos = eavePt.clone().addScaledVector(slopeDir, 0.04);
+            modelGroup.add(createBoltedConnectionPlate(cp1Pos, slopeDir, inNorm, inputs.connColToRaf1, connPlateMat, boltMat));
+          }
+
+          for (let p = 0; p < partsPerSide; p++) {
+            const t1 = p / partsPerSide;
+            const t2 = (p + 1) / partsPerSide;
+            const sp1 = eavePt.clone().lerp(innerEndPt, t1);
+            const sp2 = eavePt.clone().lerp(innerEndPt, t2);
+            const d1 = rafD1 + (rafD2 - rafD1) * t1;
+            const d2 = rafD1 + (rafD2 - rafD1) * t2;
+            modelGroup.add(
+              createTaperedIGirder(
+                sp1, sp2, d1, d2, rafFlW, rafFlT, rafWebT, inNorm,
+                primarySteelMat, Math.max(1, Math.round(rafStfCount / partsPerSide)), stiffenerMat, stfThkM
+              )
+            );
+            // Splice Plate SP-1 (R1 to R2, or R2 to R3)
+            if (showBoltsBase && p > 0 && inputs.connRaf1ToRaf2) {
+              modelGroup.add(createBoltedConnectionPlate(sp1, slopeDir, inNorm, inputs.connRaf1ToRaf2, connPlateMat, boltMat));
+            }
+          }
+
+          // Connection to Center Rafter (SP-2) or Ridge (CP-2)
+          if (showBoltsBase && inputs.connRaf2ToCenter) {
+            modelGroup.add(createBoltedConnectionPlate(innerEndPt, slopeDir, inNorm, inputs.connRaf2ToCenter, connPlateMat, boltMat));
+          }
+        };
+
+        buildSlopeChain(leftTop, hasCenterRafter ? crLeftPt : ridgePt, 1);
+        buildSlopeChain(rightTop, hasCenterRafter ? crRightPt : ridgePt, -1);
+
+        // Center / Crown Rafter (CR) across ridge
+        if (hasCenterRafter) {
+          modelGroup.add(createTaperedIGirder(crLeftPt, ridgePt, rafD2, rafD2, rafFlW, rafFlT, rafWebT, new THREE.Vector3(0.08, -1, 0), centerRafterMat, 1, stiffenerMat, stfThkM));
+          modelGroup.add(createTaperedIGirder(crRightPt, ridgePt, rafD2, rafD2, rafFlW, rafFlT, rafWebT, new THREE.Vector3(-0.08, -1, 0), centerRafterMat, 1, stiffenerMat, stfThkM));
+        }
+      }
+
+      // Flange Bracing (Raker Angles) in 3D on both sides of web!
+      if (showSagFlange && !isCurve) {
+        const fbStep = inputs.flangeBraceRafterInterval ?? 2;
+        const purlinLines = Math.max(4, Math.ceil(totalW / Math.max(0.8, inputs.purlinSpacingM)));
+        for (let p = 1; p < purlinLines; p += fbStep) {
+          const px = xLeft + (p / purlinLines) * W;
+          if (px <= xLeft + 0.4 || px >= xRight - 0.4) continue;
+          const py = roofYAtX(px);
+          const dAtP = rafD1 - (rafD1 - rafD2) * Math.min(1, Math.abs(px - mainCenterX) < W * 0.15 ? 1 : 0.4);
+          modelGroup.add(createMemberMesh(new THREE.Vector3(px, py + 0.05, z - 0.28), new THREE.Vector3(px, py - dAtP * 0.9, z), 0.04, 0.04, flangeBraceMat));
+          modelGroup.add(createMemberMesh(new THREE.Vector3(px, py + 0.05, z + 0.28), new THREE.Vector3(px, py - dAtP * 0.9, z), 0.04, 0.04, flangeBraceMat));
+        }
+        const colFbCount = Math.max(1, inputs.flangeBraceColPerSide ?? inputs.girtLinesPerWall);
+        const sheetSpanH = Math.max(0.6, H - dadoH);
+        for (let g = 1; g <= colFbCount; g++) {
+          const gy = dadoH + (g / (colFbCount + 1)) * sheetSpanH;
+          modelGroup.add(createMemberMesh(new THREE.Vector3(xLeft - 0.05, gy, z - 0.28), new THREE.Vector3(xLeft + colD1 * 0.9, gy - 0.2, z), 0.04, 0.04, flangeBraceMat));
+          modelGroup.add(createMemberMesh(new THREE.Vector3(xLeft - 0.05, gy, z + 0.28), new THREE.Vector3(xLeft + colD1 * 0.9, gy - 0.2, z), 0.04, 0.04, flangeBraceMat));
+          modelGroup.add(createMemberMesh(new THREE.Vector3(xRight + 0.05, gy, z - 0.28), new THREE.Vector3(xRight - colD1 * 0.9, gy - 0.2, z), 0.04, 0.04, flangeBraceMat));
+          modelGroup.add(createMemberMesh(new THREE.Vector3(xRight + 0.05, gy, z + 0.28), new THREE.Vector3(xRight - colD1 * 0.9, gy - 0.2, z), 0.04, 0.04, flangeBraceMat));
+        }
       }
 
       if (isLeanTo) {
         modelGroup.add(createMemberMesh(new THREE.Vector3(xOuterRight, 0, z), new THREE.Vector3(xOuterRight, ltEaveH, z), 0.28, 0.28, primarySteelMat));
         modelGroup.add(createMemberMesh(new THREE.Vector3(xRight, ltTopH, z), new THREE.Vector3(xOuterRight, ltEaveH, z), 0.34, 0.16, primarySteelMat));
+        if (showBoltsBase) {
+          modelGroup.add(createBasePlateAssembly(xOuterRight, z, -1, 0.28, inputs, footingMat, groutMat, basePlateMat, stiffenerMat, boltMat));
+        }
       }
 
       // EOT Crane Brackets
@@ -523,31 +514,8 @@ export const Structural3DView = forwardRef<Structural3DHandle, Props>(({ inputs,
       }
 
       if (showBoltsBase) {
-        const addBaseDetail = (bx: number, inwardSign: number) => {
-          const pad = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.38, 1.75), footingMat);
-          pad.position.set(bx + inwardSign * 0.2, -0.4, z);
-          modelGroup.add(pad);
-
-          const ped = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.25, 0.65), footingMat);
-          ped.position.set(bx + inwardSign * 0.2, -0.09, z);
-          modelGroup.add(ped);
-
-          const bp = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.05, 0.42), basePlateMat);
-          bp.position.set(bx + inwardSign * (colD1 * 0.5), 0.025, z);
-          modelGroup.add(bp);
-
-          const zOffsets = [-0.15, 0.15];
-          const xOffsets = inputs.anchorBoltsPerColumn === 6 ? [-0.25, 0, 0.25] : [-0.24, 0.24];
-          for (const xo of xOffsets) {
-            for (const zo of zOffsets) {
-              const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.14, 8), boltMat);
-              bolt.position.set(bx + inwardSign * (colD1 * 0.5) + xo, 0.09, z + zo);
-              modelGroup.add(bolt);
-            }
-          }
-        };
-        addBaseDetail(xLeft, 1);
-        addBaseDetail(xRight, -1);
+        modelGroup.add(createBasePlateAssembly(xLeft, z, 1, colD1, inputs, footingMat, groutMat, basePlateMat, stiffenerMat, boltMat));
+        modelGroup.add(createBasePlateAssembly(xRight, z, -1, colD1, inputs, footingMat, groutMat, basePlateMat, stiffenerMat, boltMat));
       }
     }
 
@@ -556,20 +524,36 @@ export const Structural3DView = forwardRef<Structural3DHandle, Props>(({ inputs,
       const crH = Math.min(H - 1.0, Math.max(3.0, inputs.craneRailHeightM || 5.0));
       modelGroup.add(createMemberMesh(new THREE.Vector3(xLeft + 0.8, crH + 0.22, -L / 2), new THREE.Vector3(xLeft + 0.8, crH + 0.22, L / 2), 0.28, 0.5, craneMat));
       modelGroup.add(createMemberMesh(new THREE.Vector3(xRight - 0.8, crH + 0.22, -L / 2), new THREE.Vector3(xRight - 0.8, crH + 0.22, L / 2), 0.28, 0.5, craneMat));
-      // Overhead Crane Bridge Beam at mid building
       modelGroup.add(createMemberMesh(new THREE.Vector3(xLeft + 0.8, crH + 0.65, 0), new THREE.Vector3(xRight - 0.8, crH + 0.65, 0), 0.45, 0.55, craneMat));
     }
 
-    // 2. PURLINS & GIRTS
+    // 2. PURLINS, PURLIN LAPPING, PURLIN CLEATS, GIRTS & SAG RODS
+    const purlinLines = Math.max(4, Math.ceil(totalW / Math.max(0.8, inputs.purlinSpacingM)));
     if (showPurlins) {
       modelGroup.add(createMemberMesh(new THREE.Vector3(xLeft, H, -L / 2), new THREE.Vector3(xLeft, H, L / 2), 0.14, 0.14, secondaryMat));
       modelGroup.add(createMemberMesh(new THREE.Vector3(xRight, isMono ? ridgeH : H, -L / 2), new THREE.Vector3(xRight, isMono ? ridgeH : H, L / 2), 0.14, 0.14, secondaryMat));
 
-      const purlinLines = Math.max(4, Math.ceil(totalW / Math.max(0.8, inputs.purlinSpacingM)));
+      const includeLaps = Boolean(inputs.includePurlinLapping ?? true);
+      const lapLenM = Math.max(0.3, (inputs.purlinLapLengthMm ?? 600) / 1000);
+
       for (let p = 1; p < purlinLines; p++) {
         const px = xLeft + (p / purlinLines) * totalW;
         const py = roofYAtX(px) + 0.09;
         modelGroup.add(createMemberMesh(new THREE.Vector3(px, py, -L / 2), new THREE.Vector3(px, py, L / 2), 0.07, 0.13, secondaryMat));
+
+        // Purlin Cleats & Purlin Lapping Sleeves at Frame Intersections
+        for (let f = 0; f <= bays; f++) {
+          const fz = -L / 2 + f * bayLen;
+          const cleat = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.12, 0.08), cleatMat);
+          cleat.position.set(px, py - 0.04, fz);
+          modelGroup.add(cleat);
+
+          if (includeLaps && f > 0 && f < bays) {
+            const lapSleeve = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.145, lapLenM), lapMat);
+            lapSleeve.position.set(px, py, fz);
+            modelGroup.add(lapSleeve);
+          }
+        }
       }
 
       if (inputs.includeWallCladding) {
@@ -580,6 +564,44 @@ export const Structural3DView = forwardRef<Structural3DHandle, Props>(({ inputs,
           modelGroup.add(createMemberMesh(new THREE.Vector3(xLeft - 0.07, gy, -L / 2), new THREE.Vector3(xLeft - 0.07, gy, L / 2), 0.07, 0.13, girtMat));
           if (!isMono && !isLeanTo) {
             modelGroup.add(createMemberMesh(new THREE.Vector3(xRight + 0.07, gy, -L / 2), new THREE.Vector3(xRight + 0.07, gy, L / 2), 0.07, 0.13, girtMat));
+          }
+        }
+      }
+    }
+
+    // Sag Rods (Roof & Wall)
+    if (showSagFlange && (inputs.includeSagRods ?? true)) {
+      const sagRows = inputs.sagRodRowsPerBay ?? 2;
+      const rodThick = Math.max(0.025, ((inputs.sagRodDiaMm ?? 12) / 1000) * 1.8);
+      for (let b = 0; b < bays; b++) {
+        for (let r = 1; r <= sagRows; r++) {
+          const sz = -L / 2 + (b + r / (sagRows + 1)) * bayLen;
+          // Roof sag rod following roof slope
+          const sagSegs = isCurve || isMultiGable ? 12 : 2;
+          for (let s = 0; s < sagSegs; s++) {
+            const sx1 = xLeft + (s / sagSegs) * totalW;
+            const sx2 = xLeft + ((s + 1) / sagSegs) * totalW;
+            modelGroup.add(
+              createMemberMesh(
+                new THREE.Vector3(sx1, roofYAtX(sx1) + 0.09, sz),
+                new THREE.Vector3(sx2, roofYAtX(sx2) + 0.09, sz),
+                rodThick,
+                rodThick,
+                sagRodMat
+              )
+            );
+          }
+
+          // Wall sag rods
+          if (inputs.includeWallCladding && (inputs.includeWallSagRods ?? true)) {
+            const topY = H;
+            const botY = dadoH + 0.2;
+            if (topY - botY > 0.5) {
+              modelGroup.add(createMemberMesh(new THREE.Vector3(xLeft - 0.07, botY, sz), new THREE.Vector3(xLeft - 0.07, topY, sz), rodThick, rodThick, sagRodMat));
+              if (!isMono && !isLeanTo) {
+                modelGroup.add(createMemberMesh(new THREE.Vector3(xRight + 0.07, botY, sz), new THREE.Vector3(xRight + 0.07, topY, sz), rodThick, rodThick, sagRodMat));
+              }
+            }
           }
         }
       }
@@ -647,7 +669,7 @@ export const Structural3DView = forwardRef<Structural3DHandle, Props>(({ inputs,
       }
     }
 
-    // 5. LOWER MASONRY DADO WALL
+    // 5. LOWER MASONRY DADO WALL (Bricks — removable in Input!)
     if (inputs.includeDadoWall && dadoH > 0) {
       const wallThk = Math.max(0.18, inputs.dadoWallThkMm / 1000);
       const leftWall = new THREE.Mesh(new THREE.BoxGeometry(wallThk, dadoH, L), dadoMat);
@@ -674,7 +696,7 @@ export const Structural3DView = forwardRef<Structural3DHandle, Props>(({ inputs,
       }
     }
 
-    // 6. ROOF SHEETS, ROOF MONITOR, SKYLIGHTS, TURBO VENTS, & GUTTERS
+    // 6. ROOF SHEETS, ROOF MONITOR, SKYLIGHTS, TURBO FANS & GUTTERS
     if (inputs.includeRoofCladding && sheetMode !== 'frame') {
       const makeRoofPanel = (panelW: number) => {
         const g = new THREE.PlaneGeometry(panelW, L);
@@ -774,24 +796,35 @@ export const Structural3DView = forwardRef<Structural3DHandle, Props>(({ inputs,
           modelGroup.add(sky);
         }
       }
+    }
 
-      // Turbo Vents
-      if (inputs.turboVentCount > 0) {
-        const ventMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.8, roughness: 0.2 });
-        const ventCount = Math.min(18, inputs.turboVentCount);
-        for (let v = 0; v < ventCount; v++) {
-          const zPos = -L / 2 + ((v + 0.5) / ventCount) * L;
-          const baseVent = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, 0.35, 12), ventMat);
-          baseVent.position.set(mainCenterX, ridgeH + 0.35, zPos);
-          modelGroup.add(baseVent);
-          const dome = new THREE.Mesh(new THREE.SphereGeometry(0.32, 12, 8), ventMat);
-          dome.position.set(mainCenterX, ridgeH + 0.58, zPos);
-          modelGroup.add(dome);
-        }
+    // Turbo Fans (Turbo Ventilators) — visible whenever count > 0
+    if (inputs.turboVentCount > 0) {
+      const ventMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.82, roughness: 0.18 });
+      const curbMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.5, roughness: 0.4 });
+      const ventCount = Math.min(24, inputs.turboVentCount);
+      const diaInch = inputs.turboVentDiaInch ?? 24;
+      const placement = inputs.turboVentPlacement ?? 'ridge';
+      const bStart = Math.max(1, Math.min(bays, inputs.turboVentStartBay ?? 1));
+      const bEnd = Math.max(bStart, Math.min(bays, inputs.turboVentEndBay ?? bays));
+      const zMin = -L / 2 + (bStart - 1) * bayLen;
+      const zMax = -L / 2 + bEnd * bayLen;
+
+      for (let v = 0; v < ventCount; v++) {
+        const zPos = zMin + ((v + 0.5) / ventCount) * Math.max(1, zMax - zMin);
+        let vx = mainCenterX;
+        if (placement === 'left_slope') vx = mainCenterX - W * 0.2;
+        else if (placement === 'right_slope') vx = mainCenterX + W * 0.2;
+        else if (placement === 'both_slopes') vx = mainCenterX + (v % 2 === 0 ? -W * 0.2 : W * 0.2);
+
+        const vy = roofYAtX(vx) + 0.2;
+        const tvMesh = createTurboVentMesh(diaInch, ventMat, curbMat);
+        tvMesh.position.set(vx, vy, zPos);
+        modelGroup.add(tvMesh);
       }
     }
 
-    // PEB ROOF MONITOR (3D Posts, Rafters, Louvers & Monitor Roof)
+    // PEB ROOF MONITOR
     if (res.roofMonitor.enabled) {
       const mW = res.roofMonitor.widthM;
       const mH = res.roofMonitor.heightM;
@@ -901,9 +934,11 @@ export const Structural3DView = forwardRef<Structural3DHandle, Props>(({ inputs,
       modelGroup.add(rearWall);
     }
 
-    // 8. ROLLING SHUTTERS & CANOPIES
+    // 8. ROLLING SHUTTERS, DOORS, WINDOWS & CANOPIES
     for (const sh of inputs.shutters) {
-      modelGroup.add(createShutterMesh(sh, inputs, res, bayLen, shutterFrameMat, shutterSlatMat, canopyMat, mainCenterX));
+      modelGroup.add(
+        createOpeningMesh(sh, inputs, res, bayLen, shutterFrameMat, shutterSlatMat, canopyMat, glassMat, mainCenterX)
+      );
     }
 
     let animId = 0;
@@ -932,7 +967,7 @@ export const Structural3DView = forwardRef<Structural3DHandle, Props>(({ inputs,
       controls.dispose();
       renderer.dispose();
     };
-  }, [inputs, res, sheetMode, showPurlins, showBracing, showDecking, showBoltsBase]);
+  }, [inputs, res, sheetMode, showPurlins, showBracing, showDecking, showBoltsBase, showSagFlange]);
 
   const handleSaveSnapshot = () => {
     const renderer = rendererRef.current;
@@ -958,7 +993,7 @@ export const Structural3DView = forwardRef<Structural3DHandle, Props>(({ inputs,
                 sheetMode === 'frame' ? 'bg-sky-600 text-white' : 'text-slate-400 hover:text-slate-200'
               }`}
             >
-              Steel + Bolts
+              Steel + Joints
             </button>
             <button
               onClick={() => setSheetMode('roof_only')}
@@ -1002,8 +1037,9 @@ export const Structural3DView = forwardRef<Structural3DHandle, Props>(({ inputs,
 
         <div className="flex flex-wrap items-center gap-1.5">
           {[
-            { label: 'Bolts/Base', active: showBoltsBase, toggle: () => setShowBoltsBase((v) => !v), color: 'text-amber-300' },
-            { label: 'Purlins/Girts', active: showPurlins, toggle: () => setShowPurlins((v) => !v), color: 'text-slate-200' },
+            { label: 'Plates & Bolts', active: showBoltsBase, toggle: () => setShowBoltsBase((v) => !v), color: 'text-amber-300' },
+            { label: 'Sag/Flange', active: showSagFlange, toggle: () => setShowSagFlange((v) => !v), color: 'text-purple-300' },
+            { label: 'Purlin/Cleat', active: showPurlins, toggle: () => setShowPurlins((v) => !v), color: 'text-slate-200' },
             { label: 'X-Bracing', active: showBracing, toggle: () => setShowBracing((v) => !v), color: 'text-rose-300' },
             { label: 'Decking', active: showDecking, toggle: () => setShowDecking((v) => !v), color: 'text-yellow-300' },
           ].map((item) => (
@@ -1032,12 +1068,13 @@ export const Structural3DView = forwardRef<Structural3DHandle, Props>(({ inputs,
       <div className="relative flex-1 min-h-[340px] sm:min-h-[440px]">
         <div ref={mountRef} className="w-full h-full touch-none" />
         <div className="pointer-events-none absolute bottom-3 left-3 bg-slate-950/85 backdrop-blur px-2.5 py-1 rounded-lg border border-slate-800 text-[10px] sm:text-[11px] text-slate-300">
-          Drag/Touch: Rotate · Pinch/Scroll: Zoom · Right-Drag: Pan
+          Drag: Rotate · Scroll: Zoom · Right-Drag: Pan · Chain: <span className="text-sky-300 font-mono">{res.rafterChain.sequenceLabel}</span>
         </div>
         <div className="pointer-events-none absolute top-3 right-3 bg-slate-950/85 backdrop-blur px-2.5 py-1 rounded-lg border border-slate-800 text-[10px] sm:text-[11px] font-mono text-sky-300">
           {res.effectiveTotalWidthM}×{inputs.length}×{res.totalBuildingHeightM}m
           {res.roofMonitor.enabled ? ` · Monitor ${res.roofMonitor.widthM}×${res.roofMonitor.heightM}m` : ''}
-          {inputs.includeDadoWall ? ` · ${inputs.dadoWallHeightM}m Wall` : ''}
+          {inputs.includeDadoWall ? ` · ${inputs.dadoWallHeightM}m Brick` : ''}
+          {inputs.turboVentCount > 0 ? ` · ${inputs.turboVentCount} TurboFans` : ''}
         </div>
       </div>
     </div>

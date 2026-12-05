@@ -26,11 +26,30 @@ export type PaintSystem =
   | 'galvanized';
 
 export type ShutterWall = 'left' | 'right' | 'front' | 'rear';
-export type ShutterType = 'motorized_rolling' | 'manual_rolling' | 'sectional_door' | 'personnel_door';
+export type ShutterType =
+  | 'motorized_rolling'
+  | 'manual_rolling'
+  | 'sectional_door'
+  | 'sliding_door'
+  | 'personnel_door'
+  | 'window_sliding'
+  | 'window_fixed'
+  | 'louver_vent';
 export type DadoWallSides = 'all_walls' | 'side_walls_only';
 
 export type BracingLocation = 'roof_and_walls' | 'roof_only' | 'both_walls' | 'left_wall' | 'right_wall';
 export type BracingSection = 'ROD20' | 'ROD16' | 'CHS114' | 'CHS88' | 'ISA65';
+
+export type BoltDiaMm = 12 | 16 | 20 | 24 | 27 | 30 | 36;
+export type TurboVentPlacement = 'ridge' | 'left_slope' | 'right_slope' | 'both_slopes';
+
+export interface ConnectionPlateSpec {
+  plateWidthMm: number;
+  plateHeightMm: number;
+  plateThkMm: number;
+  boltDiaMm: BoltDiaMm;
+  boltCount: number;
+}
 
 export interface BracingItem {
   id: string;
@@ -46,6 +65,7 @@ export interface ShutterItem {
   bayIndex: number; // 1-based bay for left/right, or 1..3 (left/center/right) for gable ends
   widthM: number;
   heightM: number;
+  sillHeightM?: number; // 0 for doors/shutters; >0 for windows/louvers
   type: ShutterType;
   hasCanopy?: boolean;
   canopyProjectionM?: number;
@@ -115,8 +135,35 @@ export interface ProjectInputs {
   rafFlangeWidthMm: number;
   rafFlangeThkMm: number;
 
+  // Rafter Dividing Parts & Center Rafter (e.g. R1 - R2 - Center Rafter - R2 - R1)
+  rafterPartsPerSide?: 1 | 2 | 3;
+  includeCenterRafter?: boolean;
+  centerRafterSpanM?: number;
+
+  // Connection Plates & Splice Bolts (Col-to-R1, R1-to-R2, R2-to-Center/Ridge)
+  boltGrade?: '8.8' | '10.9';
+  connColToRaf1?: ConnectionPlateSpec;
+  connRaf1ToRaf2?: ConnectionPlateSpec;
+  connRaf2ToCenter?: ConnectionPlateSpec;
+
+  // Column & Rafter Web Stiffeners
+  includeWebStiffeners?: boolean;
+  stiffenerThkMm?: number;
+  colStiffenersPerCol?: number;
+  rafStiffenersPerSide?: number;
+
+  // Purlins, Lapping, Cleats, Girts & Sag Rods
   purlinProfile: string;
   purlinSpacingM: number;
+  includePurlinLapping?: boolean;
+  purlinLapLengthMm?: number;
+  purlinCleatSpec?: string;
+  purlinCleatBoltsEach?: 2 | 4;
+  includeSagRods?: boolean;
+  sagRodDiaMm?: 10 | 12 | 16;
+  sagRodRowsPerBay?: 1 | 2 | 3;
+  includeWallSagRods?: boolean;
+
   girtProfile: string;
   girtLinesPerWall: number;
   eaveStrutProfile: string;
@@ -138,9 +185,14 @@ export interface ProjectInputs {
   roofMonitorLengthM?: number; // 0 = auto full length
   roofMonitorLouvered?: boolean;
 
-  // Base Plate & Bolts Configuration
-  anchorBoltsPerColumn: 4 | 6;
+  // Base Plate & Anchor Bolts Configuration (4, 6, 8, 10, 12+ editable)
+  anchorBoltsPerColumn: number;
+  anchorBoltDiaMm?: BoltDiaMm;
+  anchorBoltLengthMm?: number;
+  basePlateWidthMm?: number;
+  basePlateLengthMm?: number;
   basePlateThkMm: number;
+  includeBaseStiffeners?: boolean;
 
   // Paint & Surface Finish (Including Universal Paint)
   paintSystem: PaintSystem;
@@ -165,15 +217,19 @@ export interface ProjectInputs {
 
   skylightCount: number;
   turboVentCount: number;
+  turboVentDiaInch?: 18 | 21 | 24 | 30;
+  turboVentPlacement?: TurboVentPlacement;
+  turboVentStartBay?: number;
+  turboVentEndBay?: number;
 
-  // Rolling Shutters & Doors (Placed per Wall & Bay)
+  // Rolling Shutters, Doors & Windows (Placed per Wall & Bay)
   shutters: ShutterItem[];
 
   // Foundations (Civil)
   includeFoundations: boolean;
   soilBearingCapacityKpa: number;
 
-  // Commercial / Unit Rates
+  // Commercial / Unit Rates & Wastage (Min 5%)
   rates: UnitRates;
   wastageMainPct: number;
   wastageSecondaryPct: number;
@@ -206,8 +262,11 @@ export interface UnitRates {
   shutterMotorizedPerSqm: number;
   shutterManualPerSqm: number;
   shutterSectionalPerSqm: number;
+  slidingDoorPerSqm?: number;
   shutterCanopyPerSqm?: number;
   personnelDoorEach: number;
+  windowPerSqm?: number;
+  louverPerSqm?: number;
   excavationPerCum: number;
   pccPerCum: number;
   rccPerCum: number;
@@ -300,6 +359,15 @@ export interface RoofMonitorSummary {
   louverAreaSqm: number;
 }
 
+export interface RafterChainSummary {
+  partsPerSide: 1 | 2 | 3;
+  includeCenterRafter: boolean;
+  centerRafterSpanM: number;
+  sequenceLabel: string;
+  sidePartLengthsM: number[];
+  spliceJointsPerFrame: number;
+}
+
 export interface EstimationResult {
   generatedAt: string;
   planAreaSqm: number;
@@ -331,13 +399,17 @@ export interface EstimationResult {
   slabConcreteCum: number;
   craneGirderKg: number;
 
+  rafterChain: RafterChainSummary;
   flangeBracing: FlangeBracingCalculation;
   roofMonitor: RoofMonitorSummary;
   resolvedBracings: BracingItem[];
 
   categorySummaries: CategorySummary[];
-  totalSteelKg: number;
+  totalSteelKg: number; // Net BOM Structural Steel (excluding decking sheets)
   totalSteelTonnes: number;
+  wastageSteelKg: number;
+  grossBilledSteelKg: number; // Net + Wastage (min 5%)
+  grossBilledSteelTonnes: number;
   steelIntensityKgPerSqm: number;
 
   bomItems: BomLineItem[];

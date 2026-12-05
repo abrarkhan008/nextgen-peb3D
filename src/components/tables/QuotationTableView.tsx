@@ -43,6 +43,9 @@ export function QuotationTableView({ inputs, res, logoUrl, onDownloadExcel, onDo
             <p className="text-xs text-slate-400 mt-1">
               Client: <span className="text-slate-200">{inputs.clientName}</span> · {inputs.clientLocation} · {res.generatedAt}
             </p>
+            <p className="text-xs font-mono text-emerald-300 mt-1">
+              Total Steel Weight: {res.grossBilledSteelKg.toLocaleString('en-IN')} kg ({res.grossBilledSteelTonnes.toFixed(2)} MT) · Net {res.totalSteelTonnes.toFixed(2)} MT + {res.wastageSteelKg.toLocaleString('en-IN')} kg wastage · Rafters: {res.rafterChain.sequenceLabel}
+            </p>
           </div>
         </div>
 

@@ -78,16 +78,42 @@ export function BomTableView({ inputs, res }: Props) {
                   <td className="px-4 py-2.5 text-right font-mono text-slate-300">{cat.kgPerSqm.toFixed(2)}</td>
                 </tr>
               ))}
-              <tr className="bg-sky-950/30 font-semibold">
-                <td className="px-4 py-2.5 text-sky-300">TOTAL STRUCTURAL STEEL</td>
-                <td className="px-4 py-2.5 text-right font-mono text-sky-200">
+              <tr className="bg-slate-900/80 font-medium">
+                <td className="px-4 py-2 text-slate-300">NET STRUCTURAL STEEL (BOM)</td>
+                <td className="px-4 py-2 text-right font-mono text-slate-200">
                   {res.totalSteelKg.toLocaleString('en-IN')}
                 </td>
-                <td className="px-4 py-2.5 text-right font-mono text-sky-300">
+                <td className="px-4 py-2 text-right font-mono text-sky-300">
                   {res.totalSteelTonnes.toFixed(3)}
                 </td>
-                <td className="px-4 py-2.5 text-right font-mono text-sky-200">
+                <td className="px-4 py-2 text-right font-mono text-slate-300">
                   {res.steelIntensityKgPerSqm.toFixed(2)}
+                </td>
+              </tr>
+              <tr className="bg-slate-900/50 text-xs">
+                <td className="px-4 py-2 text-amber-300">
+                  Wastage &amp; Rolling Allowance (Main {Math.max(5, inputs.wastageMainPct)}% / Sec {Math.max(5, inputs.wastageSecondaryPct)}%)
+                </td>
+                <td className="px-4 py-2 text-right font-mono text-amber-300">
+                  +{res.wastageSteelKg.toLocaleString('en-IN')}
+                </td>
+                <td className="px-4 py-2 text-right font-mono text-amber-300">
+                  +{(res.wastageSteelKg / 1000).toFixed(3)}
+                </td>
+                <td className="px-4 py-2 text-right font-mono text-amber-300">
+                  +{(res.wastageSteelKg / Math.max(1, res.planAreaSqm)).toFixed(2)}
+                </td>
+              </tr>
+              <tr className="bg-sky-950/40 font-bold">
+                <td className="px-4 py-2.5 text-sky-200">TOTAL GROSS STEEL WEIGHT (INCL. WASTAGE)</td>
+                <td className="px-4 py-2.5 text-right font-mono text-emerald-300">
+                  {res.grossBilledSteelKg.toLocaleString('en-IN')}
+                </td>
+                <td className="px-4 py-2.5 text-right font-mono text-emerald-300">
+                  {res.grossBilledSteelTonnes.toFixed(3)}
+                </td>
+                <td className="px-4 py-2.5 text-right font-mono text-sky-200">
+                  {(res.grossBilledSteelKg / Math.max(1, res.planAreaSqm)).toFixed(2)}
                 </td>
               </tr>
             </tbody>

@@ -34,8 +34,11 @@ export const DEFAULT_RATES: UnitRates = {
   shutterMotorizedPerSqm: 3800,
   shutterManualPerSqm: 2600,
   shutterSectionalPerSqm: 5500,
+  slidingDoorPerSqm: 4200,
   shutterCanopyPerSqm: 1850,
   personnelDoorEach: 14500,
+  windowPerSqm: 3200,
+  louverPerSqm: 2400,
   excavationPerCum: 350,
   pccPerCum: 6000,
   rccPerCum: 8500,
@@ -251,21 +254,49 @@ export const SHUTTER_TYPE_LABELS: Record<ShutterType, string> = {
   motorized_rolling: 'Motorized GI Rolling Shutter',
   manual_rolling: 'Manual Gear Rolling Shutter',
   sectional_door: 'Insulated Sectional Overhead Door',
+  sliding_door: 'Heavy Industrial Sliding Door',
   personnel_door: 'Industrial Steel Personnel Door',
+  window_sliding: 'Aluminum / UPVC Sliding Window',
+  window_fixed: 'Fixed Glazed / Ventilator Window',
+  louver_vent: 'Wall Louver / Exhaust Vent Panel',
 };
 
-export const PURLIN_PROFILES: Record<string, { label: string; kgPerM: number }> = {
-  'Z150X50X20X2.0': { label: 'Z150×50×20×2.0 mm (4.65 kg/m)', kgPerM: 4.65 },
-  'Z175X55X20X2.5': { label: 'Z175×55×20×2.5 mm (6.20 kg/m)', kgPerM: 6.2 },
-  'Z200X60X20X2.5': { label: 'Z200×60×20×2.5 mm (6.85 kg/m)', kgPerM: 6.85 },
-  'Z200X60X20X3.15': { label: 'Z200×60×20×3.15 mm (8.59 kg/m)', kgPerM: 8.59 },
-  'Z250X70X20X3.15': { label: 'Z250×70×20×3.15 mm (10.12 kg/m)', kgPerM: 10.12 },
+export const PURLIN_PROFILES: Record<string, { label: string; kgPerM: number; depthMm: number }> = {
+  'Z120X50X15X1.6': { label: 'Z120×50×15×1.6 mm (3.08 kg/m)', kgPerM: 3.08, depthMm: 120 },
+  'Z120X50X15X2.0': { label: 'Z120×50×15×2.0 mm (3.85 kg/m)', kgPerM: 3.85, depthMm: 120 },
+  'Z150X50X18X1.6': { label: 'Z150×50×18×1.6 mm (3.55 kg/m)', kgPerM: 3.55, depthMm: 150 },
+  'Z150X50X20X2.0': { label: 'Z150×50×20×2.0 mm (4.65 kg/m)', kgPerM: 4.65, depthMm: 150 },
+  'Z150X60X20X2.5': { label: 'Z150×60×20×2.5 mm (6.05 kg/m)', kgPerM: 6.05, depthMm: 150 },
+  'Z175X55X20X2.0': { label: 'Z175×55×20×2.0 mm (4.98 kg/m)', kgPerM: 4.98, depthMm: 175 },
+  'Z175X55X20X2.5': { label: 'Z175×55×20×2.5 mm (6.20 kg/m)', kgPerM: 6.20, depthMm: 175 },
+  'Z200X60X20X2.0': { label: 'Z200×60×20×2.0 mm (5.49 kg/m)', kgPerM: 5.49, depthMm: 200 },
+  'Z200X60X20X2.5': { label: 'Z200×60×20×2.5 mm (6.85 kg/m)', kgPerM: 6.85, depthMm: 200 },
+  'Z200X65X20X3.0': { label: 'Z200×65×20×3.0 mm (8.35 kg/m)', kgPerM: 8.35, depthMm: 200 },
+  'Z200X60X20X3.15': { label: 'Z200×60×20×3.15 mm (8.59 kg/m)', kgPerM: 8.59, depthMm: 200 },
+  'Z225X65X20X2.5': { label: 'Z225×65×20×2.5 mm (7.48 kg/m)', kgPerM: 7.48, depthMm: 225 },
+  'Z225X65X20X3.0': { label: 'Z225×65×20×3.0 mm (8.95 kg/m)', kgPerM: 8.95, depthMm: 225 },
+  'Z250X70X20X2.5': { label: 'Z250×70×20×2.5 mm (8.12 kg/m)', kgPerM: 8.12, depthMm: 250 },
+  'Z250X70X20X3.15': { label: 'Z250×70×20×3.15 mm (10.12 kg/m)', kgPerM: 10.12, depthMm: 250 },
+  'Z250X75X20X3.5': { label: 'Z250×75×20×3.5 mm (11.55 kg/m)', kgPerM: 11.55, depthMm: 250 },
+  'Z300X80X25X3.15': { label: 'Z300×80×25×3.15 mm (11.85 kg/m)', kgPerM: 11.85, depthMm: 300 },
+  'C150X50X15X2.0': { label: 'C150×50×15×2.0 mm (4.42 kg/m)', kgPerM: 4.42, depthMm: 150 },
+  'C200X60X20X2.5': { label: 'C200×60×20×2.5 mm (6.85 kg/m)', kgPerM: 6.85, depthMm: 200 },
+  'C250X70X20X3.0': { label: 'C250×70×20×3.0 mm (9.62 kg/m)', kgPerM: 9.62, depthMm: 250 },
+};
+
+export const PURLIN_CLEAT_PROFILES: Record<string, { label: string; kgEach: number }> = {
+  'PL 100X160X6': { label: 'PL 100×160×6 mm Plate Cleat (0.75 kg)', kgEach: 0.75 },
+  'PL 120X180X8': { label: 'PL 120×180×8 mm Heavy Plate Cleat (1.36 kg)', kgEach: 1.36 },
+  'ISA 100X75X6': { label: 'ISA 100×75×6 mm Angle Cleat (1.20 kg)', kgEach: 1.20 },
+  'ISA 125X75X8': { label: 'ISA 125×75×8 mm Heavy Angle Cleat (1.85 kg)', kgEach: 1.85 },
+  'Z-CLEAT 150X6': { label: 'Formed Z-Clip Cleat 150×6 mm (1.10 kg)', kgEach: 1.10 },
 };
 
 export const EAVE_STRUT_PROFILES: Record<string, { label: string; kgPerM: number }> = {
   'C150X65X20X2': { label: 'C150×65×20×2.0 mm (5.05 kg/m)', kgPerM: 5.05 },
   'C200X75X20X2': { label: 'C200×75×20×2.0 mm (6.00 kg/m)', kgPerM: 6.0 },
   'C200X75X20X2.5': { label: 'C200×75×20×2.5 mm (7.45 kg/m)', kgPerM: 7.45 },
+  'C250X75X20X3.0': { label: 'C250×75×20×3.0 mm (9.80 kg/m)', kgPerM: 9.80 },
 };
 
 export function createDefaultBracings(bayCount: number, pairs = 2): BracingItem[] {
@@ -299,10 +330,67 @@ export function normalizeProjectInputs(raw: ProjectInputs): ProjectInputs {
         }))
       : createDefaultBracings(bayCount, raw.bracedBayPairs ?? 2);
 
+  const colFlangeW = raw.colFlangeWidthMm || 180;
+  const colWebStart = raw.colWebDepthStartMm || 450;
+  const colWebEnd = raw.colWebDepthEndMm || 950;
+  const rafFlangeW = raw.rafFlangeWidthMm || 160;
+  const rafWebStart = raw.rafWebDepthStartMm || 950;
+  const rafWebEnd = raw.rafWebDepthEndMm || 650;
+  const w = raw.width || 24;
+
   return {
     ...raw,
     rates: { ...DEFAULT_RATES, ...(raw.rates || {}) },
     bracings,
+    wastageMainPct: Math.max(5, raw.wastageMainPct ?? 5),
+    wastageSecondaryPct: Math.max(5, raw.wastageSecondaryPct ?? 5),
+    rafterPartsPerSide: raw.rafterPartsPerSide ?? (w >= 18 ? 2 : 1),
+    includeCenterRafter: raw.includeCenterRafter ?? (w >= 24),
+    centerRafterSpanM: raw.centerRafterSpanM ?? Math.min(8, Math.max(2.5, Math.round(w * 0.16 * 2) / 2)),
+    boltGrade: raw.boltGrade ?? '8.8',
+    connColToRaf1: raw.connColToRaf1 ?? {
+      plateWidthMm: colFlangeW + 40,
+      plateHeightMm: colWebEnd + 160,
+      plateThkMm: 22,
+      boltDiaMm: w >= 24 ? 24 : 20,
+      boltCount: w >= 24 ? 12 : 8,
+    },
+    connRaf1ToRaf2: raw.connRaf1ToRaf2 ?? {
+      plateWidthMm: rafFlangeW + 40,
+      plateHeightMm: Math.round((rafWebStart + rafWebEnd) / 2) + 140,
+      plateThkMm: 18,
+      boltDiaMm: w >= 24 ? 20 : 16,
+      boltCount: w >= 24 ? 10 : 8,
+    },
+    connRaf2ToCenter: raw.connRaf2ToCenter ?? {
+      plateWidthMm: rafFlangeW + 40,
+      plateHeightMm: rafWebEnd + 140,
+      plateThkMm: 18,
+      boltDiaMm: w >= 24 ? 20 : 16,
+      boltCount: 8,
+    },
+    includeWebStiffeners: raw.includeWebStiffeners ?? true,
+    stiffenerThkMm: raw.stiffenerThkMm ?? 10,
+    colStiffenersPerCol: raw.colStiffenersPerCol ?? 3,
+    rafStiffenersPerSide: raw.rafStiffenersPerSide ?? 4,
+    includePurlinLapping: raw.includePurlinLapping ?? true,
+    purlinLapLengthMm: raw.purlinLapLengthMm ?? 600,
+    purlinCleatSpec: raw.purlinCleatSpec ?? 'PL 100X160X6',
+    purlinCleatBoltsEach: raw.purlinCleatBoltsEach ?? 2,
+    includeSagRods: raw.includeSagRods ?? true,
+    sagRodDiaMm: raw.sagRodDiaMm ?? 12,
+    sagRodRowsPerBay: raw.sagRodRowsPerBay ?? 2,
+    includeWallSagRods: raw.includeWallSagRods ?? true,
+    anchorBoltsPerColumn: Math.max(4, Math.round(raw.anchorBoltsPerColumn || 4)),
+    anchorBoltDiaMm: raw.anchorBoltDiaMm ?? (raw.buildingType === 'multistorey' || raw.frameType === 'eot_crane' ? 24 : 20),
+    anchorBoltLengthMm: raw.anchorBoltLengthMm ?? 600,
+    basePlateWidthMm: raw.basePlateWidthMm ?? Math.max(280, colFlangeW + 120),
+    basePlateLengthMm: raw.basePlateLengthMm ?? Math.max(480, colWebStart + 180),
+    includeBaseStiffeners: raw.includeBaseStiffeners ?? true,
+    turboVentDiaInch: raw.turboVentDiaInch ?? 24,
+    turboVentPlacement: raw.turboVentPlacement ?? 'ridge',
+    turboVentStartBay: raw.turboVentStartBay ?? 1,
+    turboVentEndBay: raw.turboVentEndBay ?? bayCount,
     customPaintName: raw.customPaintName ?? 'Universal Anti-Corrosive Primer + Enamel / PU Finish',
     paintDftMicrons: raw.paintDftMicrons ?? PAINT_SYSTEMS[raw.paintSystem || 'universal']?.defaultDft ?? 100,
     paintCoats: raw.paintCoats ?? 2,
@@ -331,6 +419,7 @@ export function normalizeProjectInputs(raw: ProjectInputs): ProjectInputs {
     checkedBy: raw.checkedBy ?? 'SE',
     shutters: (raw.shutters || []).map((s) => ({
       ...s,
+      sillHeightM: s.sillHeightM ?? (s.type === 'window_sliding' || s.type === 'window_fixed' || s.type === 'louver_vent' ? 1.2 : 0),
       hasCanopy: s.hasCanopy ?? false,
       canopyProjectionM: s.canopyProjectionM ?? 1.2,
     })),
@@ -485,8 +574,8 @@ export const PROJECT_PRESETS: Record<string, { name: string; badge: string; inpu
       soilBearingCapacityKpa: 150,
 
       rates: { ...DEFAULT_RATES },
-      wastageMainPct: 3,
-      wastageSecondaryPct: 2,
+      wastageMainPct: 5,
+      wastageSecondaryPct: 5,
       contingencyPct: 3,
       gstPct: 18,
     },
@@ -629,8 +718,8 @@ export const PROJECT_PRESETS: Record<string, { name: string; badge: string; inpu
       soilBearingCapacityKpa: 160,
 
       rates: { ...DEFAULT_RATES, paintPerSqm: 235 },
-      wastageMainPct: 3,
-      wastageSecondaryPct: 2,
+      wastageMainPct: 5,
+      wastageSecondaryPct: 5,
       contingencyPct: 3,
       gstPct: 18,
     },
@@ -772,8 +861,8 @@ export const PROJECT_PRESETS: Record<string, { name: string; badge: string; inpu
       soilBearingCapacityKpa: 180,
 
       rates: { ...DEFAULT_RATES, paintPerSqm: 235 },
-      wastageMainPct: 3,
-      wastageSecondaryPct: 2,
+      wastageMainPct: 5,
+      wastageSecondaryPct: 5,
       contingencyPct: 3,
       gstPct: 18,
     },
@@ -904,8 +993,8 @@ export const PROJECT_PRESETS: Record<string, { name: string; badge: string; inpu
       soilBearingCapacityKpa: 150,
 
       rates: { ...DEFAULT_RATES },
-      wastageMainPct: 3,
-      wastageSecondaryPct: 2,
+      wastageMainPct: 5,
+      wastageSecondaryPct: 5,
       contingencyPct: 3,
       gstPct: 18,
     },

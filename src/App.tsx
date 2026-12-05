@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { CadDrawingsView } from './components/drawings/CadDrawingsView';
 import { Structural3DView, type Structural3DHandle } from './components/drawings/Structural3DView';
+import { CalculatorModal } from './components/CalculatorModal';
 import { InputSidebar } from './components/sidebar/InputSidebar';
 import { BomTableView } from './components/tables/BomTableView';
 import { QuotationTableView } from './components/tables/QuotationTableView';
@@ -60,6 +61,7 @@ export function App() {
     }
   });
   const [showSavedDrawer, setShowSavedDrawer] = useState(false);
+  const [showCalc, setShowCalc] = useState(false);
 
   const view3dRef = useRef<Structural3DHandle | null>(null);
   const res = useMemo(() => calculateEstimation(inputs), [inputs]);
@@ -166,6 +168,15 @@ export function App() {
 
         {/* Action Buttons */}
         <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+          <button
+            onClick={() => setShowCalc(true)}
+            className="inline-flex items-center gap-1 px-2 py-1.5 text-xs font-semibold rounded-lg bg-sky-600/20 hover:bg-sky-600/30 text-sky-300 border border-sky-500/40 transition"
+            title="Built-in PEB & Engineering Calculator"
+          >
+            <Calculator className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Calc</span>
+          </button>
+
           <button
             onClick={handleSaveProject}
             className="inline-flex items-center gap-1 px-2 py-1.5 text-xs font-medium rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition"
@@ -285,9 +296,9 @@ export function App() {
               accent="text-sky-300"
             />
             <KpiCard
-              label="Structural Steel"
-              value={`${res.totalSteelTonnes.toFixed(2)} MT`}
-              sub={`${res.steelIntensityKgPerSqm} kg/m² · FB ${res.flangeBracing.totalWeightKg}kg`}
+              label="Total Steel (Incl. Wastage)"
+              value={`${res.grossBilledSteelTonnes.toFixed(2)} MT`}
+              sub={`Net ${res.totalSteelTonnes.toFixed(2)} MT + ${res.wastageSteelKg}kg · ${res.steelIntensityKgPerSqm} kg/m²`}
               accent="text-emerald-300"
             />
             <KpiCard
@@ -384,6 +395,7 @@ export function App() {
           );
         })}
       </nav>
+      <CalculatorModal open={showCalc} onClose={() => setShowCalc(false)} />
     </div>
   );
 }

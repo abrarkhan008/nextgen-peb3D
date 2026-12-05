@@ -77,8 +77,8 @@ export async function downloadPdfQuotation(
 
   doc.text(`Size: ${inputs.width} m (W) x ${inputs.length} m (L) | ${inputs.bayCount} Bays`, 106, 55);
   doc.text(`Height: Eave ${res.totalBuildingHeightM} m | Ridge ${res.ridgeHeightM} m (1:${inputs.roofSlopeRatio})`, 106, 61);
-  doc.text(`Steel: ${res.totalSteelTonnes} MT (${res.steelIntensityKgPerSqm} kg/m2) | Shutters: ${inputs.shutters.length}`, 106, 67);
-  doc.text(`Base Plate: PL 550x280x${inputs.basePlateThkMm} (${inputs.anchorBoltsPerColumn} Anchor Bolts/col)`, 106, 73);
+  doc.text(`Net Steel: ${res.totalSteelTonnes.toFixed(2)} MT | Total w/ Wastage: ${res.grossBilledSteelTonnes.toFixed(2)} MT`, 106, 67);
+  doc.text(`Base Plate: PL ${inputs.basePlateLengthMm ?? 550}x${inputs.basePlateWidthMm ?? 320}x${inputs.basePlateThkMm} (${inputs.anchorBoltsPerColumn}-M${inputs.anchorBoltDiaMm ?? 20})`, 106, 73);
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(11);
@@ -137,18 +137,25 @@ export async function downloadPdfQuotation(
 
   doc.setFillColor(224, 242, 254);
   doc.setDrawColor(14, 165, 233);
-  doc.roundedRect(14, afterSummaryY, pageW - 28, 12, 2, 2, 'FD');
+  doc.roundedRect(14, afterSummaryY, pageW - 28, 17, 2, 2, 'FD');
   doc.setTextColor(3, 105, 161);
-  doc.setFontSize(9.5);
+  doc.setFontSize(9);
   doc.setFont('helvetica', 'bold');
   doc.text(
-    `All-In Rate per m2: ${money(res.costPerSqm)}   |   Rate per Sq.Ft: ${money(res.costPerSqft)}`,
+    `TOTAL STEEL WEIGHT: ${res.grossBilledSteelKg.toLocaleString('en-IN')} kg (${res.grossBilledSteelTonnes.toFixed(2)} MT)  [Net ${res.totalSteelKg.toLocaleString('en-IN')} kg + ${res.wastageSteelKg.toLocaleString('en-IN')} kg wastage]`,
     pageW / 2,
-    afterSummaryY + 8,
+    afterSummaryY + 6.5,
+    { align: 'center' }
+  );
+  doc.setFontSize(8.5);
+  doc.text(
+    `All-In Rate per m2: ${money(res.costPerSqm)}   |   Rate per Sq.Ft: ${money(res.costPerSqft)}   |   Rafter Chain: ${res.rafterChain.sequenceLabel}`,
+    pageW / 2,
+    afterSummaryY + 13,
     { align: 'center' }
   );
 
-  let termsY = afterSummaryY + 18;
+  let termsY = afterSummaryY + 23;
   if (snapshot3dDataUrl && termsY < 205) {
     doc.setTextColor(15, 23, 42);
     doc.setFontSize(9.5);
@@ -216,9 +223,21 @@ export async function downloadPdfQuotation(
     startY: 23,
     head: [['Sl', 'Description', 'Unit', 'Qty', 'Rate', 'Amount', 'Basis']],
     body: boqRows,
+    foot: [
+      [
+        '',
+        `TOTAL STEEL WEIGHT (Net + Wastage): ${res.grossBilledSteelKg.toLocaleString('en-IN')} kg (${res.grossBilledSteelTonnes.toFixed(2)} MT)`,
+        'MT',
+        res.grossBilledSteelTonnes.toFixed(2),
+        '',
+        money(res.grandTotal),
+        'Incl. GST & Contingency',
+      ],
+    ],
     theme: 'grid',
     headStyles: { fillColor: [30, 41, 59], textColor: 255, fontSize: 8 },
     bodyStyles: { fontSize: 7.4, textColor: [30, 41, 59] },
+    footStyles: { fillColor: [224, 242, 254], textColor: [15, 23, 42], fontStyle: 'bold', fontSize: 8 },
     columnStyles: {
       0: { cellWidth: 8, halign: 'center' },
       1: { cellWidth: 68 },
@@ -286,10 +305,22 @@ export async function downloadPdfQuotation(
         c.kgPerSqm.toFixed(2),
       ]),
       [
-        'TOTAL STRUCTURAL STEEL',
+        'NET STRUCTURAL STEEL (BOM)',
         res.totalSteelKg.toLocaleString('en-IN'),
         res.totalSteelTonnes.toFixed(3),
         res.steelIntensityKgPerSqm.toFixed(2),
+      ],
+      [
+        `WASTAGE & ROLLING ALLOWANCE (${Math.max(5, inputs.wastageMainPct)}% / ${Math.max(5, inputs.wastageSecondaryPct)}%)`,
+        res.wastageSteelKg.toLocaleString('en-IN'),
+        (res.wastageSteelKg / 1000).toFixed(3),
+        (res.wastageSteelKg / Math.max(1, res.planAreaSqm)).toFixed(2),
+      ],
+      [
+        'TOTAL GROSS STEEL WEIGHT (BILLED)',
+        res.grossBilledSteelKg.toLocaleString('en-IN'),
+        res.grossBilledSteelTonnes.toFixed(3),
+        (res.grossBilledSteelKg / Math.max(1, res.planAreaSqm)).toFixed(2),
       ],
     ],
     theme: 'grid',

@@ -315,22 +315,53 @@ function renderPlanGroup(
     }
   }
 
-  // Purlin & Sag Rod Lines
+  // Purlin, Lapping & Sag Rod Lines
   if (mode === 'gad_roof' || mode === 'purlin_plan') {
     const purlinLines = Math.max(4, Math.ceil(W / Math.max(0.8, inputs.purlinSpacingM)));
+    const includeLaps = Boolean(inputs.includePurlinLapping ?? true);
     for (let p = 1; p < purlinLines; p++) {
       const py = startY + (p / purlinLines) * drawH;
       els.push(`<line x1="${startX}" y1="${py}" x2="${startX + drawW}" y2="${py}" stroke="${pal.purlin}" stroke-width="${mode === 'purlin_plan' ? 1.15 : 0.8}" opacity="0.85"/>`);
-    }
-    if (mode === 'purlin_plan') {
-      // Draw Sag Rods (2 rows per bay!)
-      for (let b = 0; b < bays; b++) {
-        const sx1 = startX + ((b + 0.33) / bays) * drawW;
-        const sx2 = startX + ((b + 0.67) / bays) * drawW;
-        els.push(`<line x1="${sx1}" y1="${startY + 4}" x2="${sx1}" y2="${startY + drawH - 4}" stroke="${pal.dim}" stroke-width="0.8" stroke-dasharray="2 2"/>`);
-        els.push(`<line x1="${sx2}" y1="${startY + 4}" x2="${sx2}" y2="${startY + drawH - 4}" stroke="${pal.dim}" stroke-width="0.8" stroke-dasharray="2 2"/>`);
+      if (mode === 'purlin_plan' && includeLaps) {
+        for (let b = 1; b < bays; b++) {
+          const lx = startX + (b / bays) * drawW;
+          els.push(`<rect x="${lx - 4}" y="${py - 1.5}" width="8" height="3" fill="${pal.col}" opacity="0.9"/>`);
+        }
       }
-      els.push(`<text x="${startX + drawW / 2}" y="${startY - 7}" text-anchor="middle" fill="${pal.dim}" font-size="7.5" font-family="monospace">SAG ROD Ø12mm — 2 NOS/BAY (TYP.) · PURLIN SPACING ≈ ${(W / purlinLines).toFixed(2)}m c/c</text>`);
+    }
+    if (inputs.includeSagRods ?? true) {
+      const sagRows = inputs.sagRodRowsPerBay ?? 2;
+      const sagDia = inputs.sagRodDiaMm ?? 12;
+      for (let b = 0; b < bays; b++) {
+        for (let r = 1; r <= sagRows; r++) {
+          const sx = startX + ((b + r / (sagRows + 1)) / bays) * drawW;
+          els.push(`<line x1="${sx}" y1="${startY + 4}" x2="${sx}" y2="${startY + drawH - 4}" stroke="${pal.dim}" stroke-width="${mode === 'purlin_plan' ? 0.9 : 0.65}" stroke-dasharray="3 2"/>`);
+        }
+      }
+      if (mode === 'purlin_plan') {
+        els.push(`<text x="${startX + drawW / 2}" y="${startY - 7}" text-anchor="middle" fill="${pal.dim}" font-size="7.5" font-family="monospace">SAG ROD Ø${sagDia}mm (${sagRows} ROWS/BAY) · ${includeLaps ? `LAP ${inputs.purlinLapLengthMm ?? 600}mm @ FRAMES · ` : ''}PURLIN ${(W / purlinLines).toFixed(2)}m c/c</text>`);
+      }
+    }
+  }
+
+  // Turbo Fans on Roof Plan
+  if ((mode === 'gad_roof' || mode === 'purlin_plan') && inputs.turboVentCount > 0) {
+    const tvCount = Math.min(24, inputs.turboVentCount);
+    const tvPlace = inputs.turboVentPlacement ?? 'ridge';
+    const bStart = Math.max(1, Math.min(bays, inputs.turboVentStartBay ?? 1));
+    const bEnd = Math.max(bStart, Math.min(bays, inputs.turboVentEndBay ?? bays));
+    const xMinPx = startX + ((bStart - 1) / bays) * drawW;
+    const xMaxPx = startX + (bEnd / bays) * drawW;
+    for (let v = 0; v < tvCount; v++) {
+      const tx = xMinPx + ((v + 0.5) / tvCount) * Math.max(10, xMaxPx - xMinPx);
+      let yFrac = 0.5;
+      if (tvPlace === 'left_slope') yFrac = 0.3;
+      else if (tvPlace === 'right_slope') yFrac = 0.7;
+      else if (tvPlace === 'both_slopes') yFrac = v % 2 === 0 ? 0.3 : 0.7;
+      const ty = startY + ((yFrac * mainW) / W) * drawH;
+      els.push(`<circle cx="${tx}" cy="${ty}" r="4.5" fill="${pal.monitor}" fill-opacity="0.35" stroke="${pal.monitor}" stroke-width="1.2"/>`);
+      els.push(`<line x1="${tx - 3}" y1="${ty - 3}" x2="${tx + 3}" y2="${ty + 3}" stroke="${pal.text}" stroke-width="0.8"/>`);
+      els.push(`<line x1="${tx - 3}" y1="${ty + 3}" x2="${tx + 3}" y2="${ty - 3}" stroke="${pal.text}" stroke-width="0.8"/>`);
     }
   }
 
@@ -460,11 +491,15 @@ function renderCrossSectionGroup(
   const els: string[] = [];
   els.push(`<text x="${ox + 14}" y="${oy + 20}" fill="${pal.text}" font-size="11.5" font-weight="700" font-family="monospace">MAIN FRAME CROSS SECTION — ${esc(frameLabel(inputs))}</text>`);
 
-  // Ground line & Footings
+  // Ground line & Footings + Stiffened Base Plates
   els.push(`<line x1="${startX - 24}" y1="${baseY}" x2="${startX + drawW + 24}" y2="${baseY}" stroke="${pal.muted}" stroke-width="1.4"/>`);
   const drawFooting = (fx: number) => {
-    els.push(`<rect x="${fx - 11}" y="${baseY}" width="22" height="9" fill="none" stroke="${pal.footing}" stroke-width="1.2"/>`);
-    els.push(`<rect x="${fx - 6}" y="${baseY - 3.5}" width="12" height="3.5" fill="${pal.dim}" fill-opacity="0.35" stroke="${pal.dim}" stroke-width="0.9"/>`);
+    els.push(`<rect x="${fx - 12}" y="${baseY}" width="24" height="9" fill="none" stroke="${pal.footing}" stroke-width="1.2"/>`);
+    els.push(`<rect x="${fx - 8}" y="${baseY - 4.5}" width="16" height="4.5" fill="${pal.dim}" fill-opacity="0.45" stroke="${pal.dim}" stroke-width="1"/>`);
+    if (inputs.includeBaseStiffeners ?? true) {
+      els.push(`<polygon points="${fx - 7},${baseY - 4.5} ${fx - 3},${baseY - 4.5} ${fx - 3},${baseY - 12}" fill="${pal.col}" stroke="${pal.col}" stroke-width="0.7"/>`);
+      els.push(`<polygon points="${fx + 7},${baseY - 4.5} ${fx + 3},${baseY - 4.5} ${fx + 3},${baseY - 12}" fill="${pal.col}" stroke="${pal.col}" stroke-width="0.7"/>`);
+    }
   };
 
   // Columns along grid
@@ -481,6 +516,19 @@ function renderCrossSectionGroup(
   const mainRightTopY = isMono ? ridgeY : eaveY;
   els.push(`<polygon points="${mainRightX},${baseY} ${mainRightX - colW1},${baseY} ${mainRightX - colW2},${mainRightTopY} ${mainRightX},${mainRightTopY}" fill="${pal.col}" fill-opacity="0.25" stroke="${pal.col}" stroke-width="1.7"/>`);
   drawFooting(mainRightX);
+
+  // Column Web Stiffeners (Transverse plates across column web)
+  if (inputs.includeWebStiffeners ?? true) {
+    const colStfN = Math.max(1, inputs.colStiffenersPerCol ?? 3);
+    for (let s = 1; s <= colStfN; s++) {
+      const t = s / (colStfN + 1);
+      const sy = baseY - t * (baseY - eaveY);
+      const cw = colW1 + (colW2 - colW1) * t;
+      els.push(`<line x1="${startX}" y1="${sy}" x2="${startX + cw}" y2="${sy}" stroke="${pal.dim}" stroke-width="1.2"/>`);
+      const syR = baseY - t * (baseY - mainRightTopY);
+      els.push(`<line x1="${mainRightX}" y1="${syR}" x2="${mainRightX - cw}" y2="${syR}" stroke="${pal.dim}" stroke-width="1.2"/>`);
+    }
+  }
 
   // Interior columns
   for (let ic = 1; ic < colLines.length - (isLeanTo ? 2 : 1); ic++) {
@@ -631,17 +679,104 @@ function renderCrossSectionGroup(
     els.push(`<line x1="${rightGutterX + 4.5}" y1="${rightGutterY + 2}" x2="${rightGutterX + 4.5}" y2="${baseY}" stroke="${pal.col}" stroke-width="1.3" stroke-dasharray="3 2"/>`);
   }
 
-  // Connection Marks (CP-1, SP-1, CP-2) & Member Callouts
-  els.push(`<text x="${startX + 12}" y="${eaveY + 18}" fill="${pal.col}" font-size="7.5" font-family="monospace">CP-1</text>`);
-  els.push(`<text x="${startX + mainDrawW * 0.25}" y="${(eaveY + ridgeY) / 2 + 16}" fill="${pal.rafter}" font-size="7.5" font-family="monospace">SP-1 (SPLICE)</text>`);
-  if (!isMono) {
-    els.push(`<text x="${startX + mainDrawW / 2}" y="${ridgeY + 20}" text-anchor="middle" fill="${pal.rafter}" font-size="7.5" font-family="monospace">CP-2 (RIDGE)</text>`);
+  // Connection Plates & Splice Joints + Rafter Web Stiffeners + Rafter Dividing Callouts
+  const partsPerSide = res.rafterChain.partsPerSide;
+  const hasCenterRaf = res.rafterChain.includeCenterRafter;
+  const centerHalfPx = hasCenterRaf ? (res.rafterChain.centerRafterSpanM / 2) * scale : 0;
+
+  if (!isCurve && !isMultiGable && !isMono) {
+    const midX = startX + mainDrawW / 2;
+    const crLeftX = midX - centerHalfPx;
+    const crRightX = midX + centerHalfPx;
+    const crTopY = hasCenterRaf ? ridgeY + (centerHalfPx / (mainDrawW / 2)) * (eaveY - ridgeY) : ridgeY;
+
+    const drawJointPlate = (jx: number, jy: number, depthPx: number, label: string, boltStr: string) => {
+      els.push(`<line x1="${jx}" y1="${jy - 3}" x2="${jx}" y2="${jy + depthPx + 5}" stroke="${pal.shutter}" stroke-width="2.6"/>`);
+      for (let b = 0; b < 3; b++) {
+        els.push(`<circle cx="${jx}" cy="${jy + 2 + (b / 2) * Math.max(6, depthPx - 2)}" r="1.7" fill="${pal.dim}"/>`);
+      }
+      els.push(`<text x="${jx}" y="${jy + depthPx + 15}" text-anchor="middle" fill="${pal.shutter}" font-size="6.8" font-weight="700" font-family="monospace">${esc(label)}</text>`);
+      els.push(`<text x="${jx}" y="${jy + depthPx + 23}" text-anchor="middle" fill="${pal.muted}" font-size="6.2" font-family="monospace">${esc(boltStr)}</text>`);
+    };
+
+    // CP-1 Knee End Plates
+    const cp1 = inputs.connColToRaf1;
+    drawJointPlate(startX + colW2 * 0.4, eaveY, rafD1, 'CP-1', cp1 ? `${cp1.boltCount}×M${cp1.boltDiaMm}` : '');
+    drawJointPlate(mainRightX - colW2 * 0.4, eaveY, rafD1, 'CP-1', cp1 ? `${cp1.boltCount}×M${cp1.boltDiaMm}` : '');
+
+    // Rafter Web Stiffeners
+    if (inputs.includeWebStiffeners ?? true) {
+      const rafStfN = Math.max(1, inputs.rafStiffenersPerSide ?? 4);
+      for (let s = 1; s <= rafStfN; s++) {
+        const t = s / (rafStfN + 1);
+        const sxL = startX + t * (midX - startX);
+        const syL = eaveY + t * (ridgeY - eaveY);
+        const sd = rafD1 + (rafD2 - rafD1) * t;
+        els.push(`<line x1="${sxL}" y1="${syL}" x2="${sxL}" y2="${syL + sd}" stroke="${pal.dim}" stroke-width="1"/>`);
+        const sxR = mainRightX - t * (mainRightX - midX);
+        els.push(`<line x1="${sxR}" y1="${syL}" x2="${sxR}" y2="${syL + sd}" stroke="${pal.dim}" stroke-width="1"/>`);
+      }
+    }
+
+    // Flange Bracing Raker Angles shown in Cross Section
+    els.push(`<line x1="${startX + mainDrawW * 0.16}" y1="${eaveY - 4}" x2="${startX + mainDrawW * 0.16 - 4}" y2="${eaveY + rafD1 * 0.75}" stroke="${pal.purlin}" stroke-width="1.3"/>`);
+    els.push(`<line x1="${startX + mainDrawW * 0.34}" y1="${(eaveY + ridgeY) / 2 - 4}" x2="${startX + mainDrawW * 0.34 - 4}" y2="${(eaveY + ridgeY) / 2 + rafD2 * 0.85}" stroke="${pal.purlin}" stroke-width="1.3"/>`);
+
+    // SP-1 Splice Plates (R1 <-> R2)
+    const sp1 = inputs.connRaf1ToRaf2;
+    for (let p = 1; p < partsPerSide; p++) {
+      const t = p / partsPerSide;
+      const sxL = startX + t * (crLeftX - startX);
+      const syL = eaveY + t * (crTopY - eaveY);
+      const sxR = mainRightX - t * (mainRightX - crRightX);
+      const sd = rafD1 + (rafD2 - rafD1) * t;
+      drawJointPlate(sxL, syL, sd, `SP-${p}`, sp1 ? `${sp1.boltCount}×M${sp1.boltDiaMm}` : '');
+      drawJointPlate(sxR, syL, sd, `SP-${p}`, sp1 ? `${sp1.boltCount}×M${sp1.boltDiaMm}` : '');
+    }
+
+    // SP-2 (R2 <-> Center Rafter) or CP-2 (Ridge)
+    const sp2 = inputs.connRaf2ToCenter;
+    if (hasCenterRaf) {
+      drawJointPlate(crLeftX, crTopY, rafD2, 'SP-2', sp2 ? `${sp2.boltCount}×M${sp2.boltDiaMm}` : '');
+      drawJointPlate(crRightX, crTopY, rafD2, 'SP-2', sp2 ? `${sp2.boltCount}×M${sp2.boltDiaMm}` : '');
+      els.push(`<text x="${midX}" y="${ridgeY + rafD2 + 16}" text-anchor="middle" fill="${pal.col}" font-size="7.2" font-weight="700" font-family="monospace">CENTER RAFTER (${res.rafterChain.centerRafterSpanM}m)</text>`);
+    } else {
+      drawJointPlate(midX, ridgeY, rafD2, 'CP-2', sp2 ? `${sp2.boltCount}×M${sp2.boltDiaMm}` : '');
+    }
+
+    // Segment labels R1, R2
+    els.push(`<text x="${(startX + (partsPerSide > 1 ? (startX + crLeftX) / 2 : crLeftX)) / 2}" y="${eaveY - 8}" text-anchor="middle" fill="${pal.rafter}" font-size="7" font-family="monospace">R1</text>`);
+    if (partsPerSide >= 2) {
+      els.push(`<text x="${(startX + crLeftX * 3) / 4}" y="${(eaveY + crTopY) / 2 - 8}" text-anchor="middle" fill="${pal.rafter}" font-size="7" font-family="monospace">R2</text>`);
+    }
+  } else {
+    els.push(`<text x="${startX + 12}" y="${eaveY + 18}" fill="${pal.col}" font-size="7.5" font-family="monospace">CP-1</text>`);
+    if (!isMono) {
+      els.push(`<text x="${startX + mainDrawW / 2}" y="${ridgeY + 20}" text-anchor="middle" fill="${pal.rafter}" font-size="7.5" font-family="monospace">CP-2 (RIDGE)</text>`);
+    }
+  }
+
+  // Turbo Fans in Cross Section
+  if (inputs.turboVentCount > 0) {
+    const tvPlace = inputs.turboVentPlacement ?? 'ridge';
+    const midX = startX + mainDrawW / 2;
+    const drawTv = (tx: number, ty: number) => {
+      els.push(`<rect x="${tx - 4}" y="${ty - 5}" width="8" height="5" fill="${pal.monitor}" stroke="${pal.text}" stroke-width="0.8"/>`);
+      els.push(`<circle cx="${tx}" cy="${ty - 8}" r="4.5" fill="${pal.monitor}" fill-opacity="0.45" stroke="${pal.monitor}" stroke-width="1"/>`);
+    };
+    if (tvPlace === 'ridge') drawTv(midX, ridgeY);
+    else if (tvPlace === 'left_slope') drawTv(startX + mainDrawW * 0.28, (eaveY + ridgeY) / 2);
+    else if (tvPlace === 'right_slope') drawTv(startX + mainDrawW * 0.72, (eaveY + ridgeY) / 2);
+    else {
+      drawTv(startX + mainDrawW * 0.28, (eaveY + ridgeY) / 2);
+      drawTv(startX + mainDrawW * 0.72, (eaveY + ridgeY) / 2);
+    }
   }
 
   // Dimensions
   els.push(dimLineV(startX - 20, baseY, eaveY, `EAVE ${H.toFixed(2)}m`, pal.dim, 'left'));
   els.push(dimLineV(startX + drawW + 20, baseY, ridgeY, `RIDGE ${ridgeH.toFixed(2)}m`, pal.dim, 'right'));
-  els.push(dimLineH(startX, startX + drawW, baseY + 22, `SPAN = ${(W * 1000).toFixed(0)} mm · COL ${inputs.colWebDepthStartMm}~${inputs.colWebDepthEndMm} · RAF ${inputs.rafWebDepthStartMm}~${inputs.rafWebDepthEndMm}`, pal.dim));
+  els.push(dimLineH(startX, startX + drawW, baseY + 22, `SPAN ${(W * 1000).toFixed(0)}mm · ${res.rafterChain.sequenceLabel} · STF:${inputs.stiffenerThkMm ?? 10}mm`, pal.dim));
 
   return els.join('\n');
 }
@@ -719,11 +854,28 @@ function renderSideElevationGroup(
       const gy = sheetStartY - (g / (inputs.girtLinesPerWall + 1)) * sheetSpanPx;
       els.push(`<line x1="${startX}" y1="${gy}" x2="${startX + drawW}" y2="${gy}" stroke="${pal.girt}" stroke-width="1.1"/>`);
     }
-    for (let b = 0; b < bays; b++) {
-      const sx1 = startX + ((b + 0.35) / bays) * drawW;
-      const sx2 = startX + ((b + 0.65) / bays) * drawW;
-      els.push(`<line x1="${sx1}" y1="${topY}" x2="${sx1}" y2="${sheetStartY}" stroke="${pal.dim}" stroke-width="0.7" stroke-dasharray="2 2"/>`);
-      els.push(`<line x1="${sx2}" y1="${topY}" x2="${sx2}" y2="${sheetStartY}" stroke="${pal.dim}" stroke-width="0.7" stroke-dasharray="2 2"/>`);
+    if ((inputs.includeSagRods ?? true) && (inputs.includeWallSagRods ?? true)) {
+      const sagRows = inputs.sagRodRowsPerBay ?? 2;
+      for (let b = 0; b < bays; b++) {
+        for (let r = 1; r <= sagRows; r++) {
+          const sx = startX + ((b + r / (sagRows + 1)) / bays) * drawW;
+          els.push(`<line x1="${sx}" y1="${topY}" x2="${sx}" y2="${sheetStartY}" stroke="${pal.dim}" stroke-width="0.7" stroke-dasharray="2 2"/>`);
+        }
+      }
+    }
+  }
+
+  // Turbo Fans on Side Elevation
+  if (inputs.turboVentCount > 0) {
+    const tvCount = Math.min(24, inputs.turboVentCount);
+    const bStart = Math.max(1, Math.min(bays, inputs.turboVentStartBay ?? 1));
+    const bEnd = Math.max(bStart, Math.min(bays, inputs.turboVentEndBay ?? bays));
+    const xMinPx = startX + ((bStart - 1) / bays) * drawW;
+    const xMaxPx = startX + (bEnd / bays) * drawW;
+    for (let v = 0; v < tvCount; v++) {
+      const tx = xMinPx + ((v + 0.5) / tvCount) * Math.max(10, xMaxPx - xMinPx);
+      els.push(`<rect x="${tx - 3.5}" y="${topY - 9}" width="7" height="4" fill="${pal.monitor}" stroke="${pal.text}" stroke-width="0.6"/>`);
+      els.push(`<circle cx="${tx}" cy="${topY - 12}" r="3.8" fill="${pal.monitor}" fill-opacity="0.4" stroke="${pal.monitor}" stroke-width="0.9"/>`);
     }
   }
 
@@ -738,23 +890,41 @@ function renderSideElevationGroup(
     els.push(`<text x="${(x1 + x2) / 2}" y="${topY + 12}" text-anchor="middle" fill="${pal.bracing}" font-size="7" font-weight="700" font-family="monospace">${br.section}</text>`);
   }
 
-  // Rolling Shutters & Rolling Shutter Canopies
+  // Rolling Shutters, Doors, Windows & Louvers
   for (const sh of inputs.shutters.filter((s) => s.wall === 'left' || s.wall === 'right')) {
     const bayIdx = Math.min(bays, Math.max(1, sh.bayIndex)) - 1;
     const cx = startX + ((bayIdx + 0.5) / bays) * drawW;
-    const sw = Math.max(14, sh.widthM * scale);
-    const shH = Math.min(drawH - 4, sh.heightM * scale);
-    els.push(`<rect x="${cx - sw / 2}" y="${baseY - shH}" width="${sw}" height="${shH}" fill="${pal.shutter}" fill-opacity="0.28" stroke="${pal.shutter}" stroke-width="1.8"/>`);
-    for (let slat = 1; slat < 6; slat++) {
-      const sy = baseY - (slat / 6) * shH;
-      els.push(`<line x1="${cx - sw / 2}" y1="${sy}" x2="${cx + sw / 2}" y2="${sy}" stroke="${pal.shutter}" stroke-width="0.6"/>`);
+    const sw = Math.max(12, sh.widthM * scale);
+    const sillPx = Math.max(0, sh.sillHeightM ?? 0) * scale;
+    const shH = Math.min(drawH - sillPx - 2, sh.heightM * scale);
+    const botY = baseY - sillPx;
+    const topShY = botY - shH;
+    const isWindow = sh.type === 'window_sliding' || sh.type === 'window_fixed';
+    const isLouver = sh.type === 'louver_vent';
+    const colStroke = isWindow ? pal.col : isLouver ? pal.monitor : pal.shutter;
+
+    els.push(`<rect x="${cx - sw / 2}" y="${topShY}" width="${sw}" height="${shH}" fill="${colStroke}" fill-opacity="${isWindow ? '0.22' : '0.28'}" stroke="${colStroke}" stroke-width="1.7"/>`);
+    if (isWindow) {
+      els.push(`<line x1="${cx}" y1="${topShY}" x2="${cx}" y2="${botY}" stroke="${colStroke}" stroke-width="1"/>`);
+      els.push(`<line x1="${cx - sw / 2 + 2}" y1="${botY - 2}" x2="${cx + sw / 2 - 2}" y2="${topShY + 2}" stroke="${pal.text}" stroke-opacity="0.45" stroke-width="0.7"/>`);
+    } else if (isLouver) {
+      for (let slat = 1; slat < 5; slat++) {
+        const sy = topShY + (slat / 5) * shH;
+        els.push(`<line x1="${cx - sw / 2}" y1="${sy}" x2="${cx + sw / 2}" y2="${sy}" stroke="${colStroke}" stroke-width="0.8"/>`);
+      }
+    } else {
+      for (let slat = 1; slat < 6; slat++) {
+        const sy = topShY + (slat / 6) * shH;
+        els.push(`<line x1="${cx - sw / 2}" y1="${sy}" x2="${cx + sw / 2}" y2="${sy}" stroke="${colStroke}" stroke-width="0.6"/>`);
+      }
     }
+
     if (sh.hasCanopy) {
       const canH = Math.max(5, 0.35 * scale);
-      els.push(`<polygon points="${cx - sw / 2 - 4},${baseY - shH - canH} ${cx + sw / 2 + 4},${baseY - shH - canH} ${cx + sw / 2 + 6},${baseY - shH} ${cx - sw / 2 - 6},${baseY - shH}" fill="${pal.shutter}" fill-opacity="0.55" stroke="${pal.dim}" stroke-width="1.2"/>`);
-      els.push(`<text x="${cx}" y="${baseY - shH - canH - 4}" text-anchor="middle" fill="${pal.shutter}" font-size="7.5" font-weight="700" font-family="monospace">${esc(sh.label)} + CANOPY (${sh.canopyProjectionM || 1.2}m)</text>`);
+      els.push(`<polygon points="${cx - sw / 2 - 4},${topShY - canH} ${cx + sw / 2 + 4},${topShY - canH} ${cx + sw / 2 + 6},${topShY} ${cx - sw / 2 - 6},${topShY}" fill="${pal.shutter}" fill-opacity="0.55" stroke="${pal.dim}" stroke-width="1.2"/>`);
+      els.push(`<text x="${cx}" y="${topShY - canH - 4}" text-anchor="middle" fill="${colStroke}" font-size="7.5" font-weight="700" font-family="monospace">${esc(sh.label)} + CANOPY</text>`);
     } else {
-      els.push(`<text x="${cx}" y="${baseY - shH - 5}" text-anchor="middle" fill="${pal.shutter}" font-size="7.5" font-weight="700" font-family="monospace">${esc(sh.label)} (${sh.widthM}×${sh.heightM}m)</text>`);
+      els.push(`<text x="${cx}" y="${topShY - 4}" text-anchor="middle" fill="${colStroke}" font-size="7.2" font-weight="700" font-family="monospace">${esc(sh.label)} (${sh.widthM}×${sh.heightM}m)</text>`);
     }
   }
 
@@ -780,48 +950,60 @@ function renderBasePlateAnchorSchedule(
   els.push(`<rect x="${ox}" y="${oy}" width="${boxW}" height="${boxH}" fill="none" stroke="${pal.grid}" stroke-width="1"/>`);
   els.push(`<text x="${ox + 12}" y="${oy + 18}" fill="${pal.col}" font-size="10.5" font-weight="700" font-family="monospace">ANCHOR BOLT DETAIL &amp; SCHEDULE (F1554 Gr36)</text>`);
 
-  // Left: Pedestal + Bolt Section
+  // Left: Pedestal + Stiffened Base Plate + Anchor Bolt Section
   const px = ox + 30;
   const py = oy + 40;
   els.push(`<rect x="${px + 10}" y="${py + 46}" width="110" height="58" fill="${pal.footing}" fill-opacity="0.18" stroke="${pal.footing}" stroke-width="1.2"/>`);
   els.push(`<rect x="${px + 20}" y="${py + 38}" width="90" height="8" fill="${pal.dim}" fill-opacity="0.3" stroke="${pal.dim}" stroke-width="0.9"/>`);
   els.push(`<rect x="${px + 20}" y="${py + 30}" width="90" height="8" fill="${pal.col}" fill-opacity="0.4" stroke="${pal.col}" stroke-width="1.4"/>`);
   els.push(`<rect x="${px + 42}" y="${py}" width="46" height="30" fill="${pal.col}" fill-opacity="0.2" stroke="${pal.col}" stroke-width="1.4"/>`);
+  if (inputs.includeBaseStiffeners ?? true) {
+    els.push(`<polygon points="${px + 24},${py + 30} ${px + 42},${py + 30} ${px + 42},${py + 12}" fill="${pal.col}" fill-opacity="0.45" stroke="${pal.col}" stroke-width="0.9"/>`);
+    els.push(`<polygon points="${px + 106},${py + 30} ${px + 88},${py + 30} ${px + 88},${py + 12}" fill="${pal.col}" fill-opacity="0.45" stroke="${pal.col}" stroke-width="0.9"/>`);
+  }
   els.push(`<polyline points="${px + 30},${py + 22} ${px + 30},${py + 90} ${px + 20},${py + 90}" fill="none" stroke="${pal.bracing}" stroke-width="2.2"/>`);
   els.push(`<polyline points="${px + 100},${py + 22} ${px + 100},${py + 90} ${px + 110},${py + 90}" fill="none" stroke="${pal.bracing}" stroke-width="2.2"/>`);
-  els.push(`<text x="${px + 65}" y="${py + 120}" text-anchor="middle" fill="${pal.text}" font-size="8" font-family="monospace">40mm NON-SHRINK GP2 GROUT</text>`);
+  els.push(`<text x="${px + 65}" y="${py + 120}" text-anchor="middle" fill="${pal.text}" font-size="8" font-family="monospace">40mm GP2 GROUT + STIFFENERS</text>`);
 
   // Middle: Schedule Table
   const tx = ox + 190;
   const ty = oy + 36;
   const tw = boxW * 0.45;
+  const bpL = inputs.basePlateLengthMm ?? inputs.colWebDepthStartMm + 180;
+  const bpW = inputs.basePlateWidthMm ?? inputs.colFlangeWidthMm + 140;
+  const boltQty = res.totalColumns * inputs.anchorBoltsPerColumn;
+  const boltDia = inputs.anchorBoltDiaMm ?? 20;
+  const boltLen = inputs.anchorBoltLengthMm ?? 600;
   els.push(`<rect x="${tx}" y="${ty}" width="${tw}" height="96" fill="none" stroke="${pal.border}" stroke-width="1"/>`);
   els.push(`<line x1="${tx}" y1="${ty + 24}" x2="${tx + tw}" y2="${ty + 24}" stroke="${pal.border}" stroke-width="0.9"/>`);
   els.push(`<line x1="${tx}" y1="${ty + 60}" x2="${tx + tw}" y2="${ty + 60}" stroke="${pal.border}" stroke-width="0.7"/>`);
   els.push(`<text x="${tx + 8}" y="${ty + 15}" fill="${pal.dim}" font-size="8.5" font-weight="700" font-family="monospace">QTY         DIA(D)  THREAD(B)  L(mm)  TOTAL   ACCESSORIES</text>`);
-  const boltQty = res.totalColumns * inputs.anchorBoltsPerColumn;
-  const boltDia = inputs.buildingType === 'multistorey' || inputs.frameType === 'eot_crane' ? 24 : 20;
-  els.push(`<text x="${tx + 8}" y="${ty + 44}" fill="${pal.text}" font-size="8.5" font-family="monospace">${String(boltQty).padEnd(6)} Nos   M${boltDia}     150 mm     600    700     2 NUT + 1 WASHER + LOCK NUT</text>`);
-  els.push(`<text x="${tx + 8}" y="${ty + 80}" fill="${pal.muted}" font-size="8" font-family="monospace">BASE PLATE: PL 550×280×${inputs.basePlateThkMm}mm (${inputs.anchorBoltsPerColumn}-BOLT PATTERN) · ${res.totalColumns} PLATES</text>`);
+  els.push(`<text x="${tx + 8}" y="${ty + 44}" fill="${pal.text}" font-size="8.5" font-family="monospace">${String(boltQty).padEnd(6)} Nos   M${boltDia}     150 mm     ${boltLen}    ${boltLen + 100}     2 NUT + WASHER + LOCK NUT</text>`);
+  els.push(`<text x="${tx + 8}" y="${ty + 80}" fill="${pal.muted}" font-size="8" font-family="monospace">BASE PLATE: PL ${bpL}×${bpW}×${inputs.basePlateThkMm}mm (${inputs.anchorBoltsPerColumn}-BOLT PATTERN) · ${res.totalColumns} PLATES</text>`);
 
-  // Right: Base Plate Plan DET-A / DET-B
+  // Right: Base Plate Plan DET-A / DET-B (Dynamic 4, 6, 8, 10, 12+ Bolt Pattern)
   const rx = ox + 205 + tw + 16;
   const rw = Math.max(150, ox + boxW - rx - 14);
   els.push(`<rect x="${rx}" y="${ty}" width="${rw}" height="96" fill="none" stroke="${pal.grid}" stroke-width="0.9"/>`);
-  els.push(`<text x="${rx + rw / 2}" y="${ty + 14}" text-anchor="middle" fill="${pal.col}" font-size="8.5" font-weight="700" font-family="monospace">BASE PLATE DET-A/B</text>`);
-  const bx = rx + rw / 2 - 42;
-  const by = ty + 24;
-  els.push(`<rect x="${bx}" y="${by}" width="84" height="52" fill="${pal.col}" fill-opacity="0.16" stroke="${pal.col}" stroke-width="1.4"/>`);
-  els.push(`<rect x="${bx + 18}" y="${by + 10}" width="48" height="5" fill="${pal.rafter}"/>`);
-  els.push(`<rect x="${bx + 18}" y="${by + 37}" width="48" height="5" fill="${pal.rafter}"/>`);
-  els.push(`<rect x="${bx + 40}" y="${by + 15}" width="4" height="22" fill="${pal.rafter}"/>`);
-  const bpts = inputs.anchorBoltsPerColumn === 6
-    ? [[bx + 9, by + 9], [bx + 42, by + 7], [bx + 75, by + 9], [bx + 9, by + 43], [bx + 42, by + 45], [bx + 75, by + 43]]
-    : [[bx + 9, by + 9], [bx + 75, by + 9], [bx + 9, by + 43], [bx + 75, by + 43]];
-  for (const [cx, cy] of bpts) {
-    els.push(`<circle cx="${cx}" cy="${cy}" r="3.5" fill="${pal.bracing}" stroke="${pal.dim}" stroke-width="0.9"/>`);
+  els.push(`<text x="${rx + rw / 2}" y="${ty + 14}" text-anchor="middle" fill="${pal.col}" font-size="8.5" font-weight="700" font-family="monospace">BASE PLATE (${inputs.anchorBoltsPerColumn}×M${boltDia})</text>`);
+  const bx = rx + rw / 2 - 44;
+  const by = ty + 22;
+  els.push(`<rect x="${bx}" y="${by}" width="88" height="54" fill="${pal.col}" fill-opacity="0.16" stroke="${pal.col}" stroke-width="1.4"/>`);
+  els.push(`<rect x="${bx + 18}" y="${by + 11}" width="52" height="5" fill="${pal.rafter}"/>`);
+  els.push(`<rect x="${bx + 18}" y="${by + 38}" width="52" height="5" fill="${pal.rafter}"/>`);
+  els.push(`<rect x="${bx + 42}" y="${by + 16}" width="4" height="22" fill="${pal.rafter}"/>`);
+  const nBolts = Math.max(4, inputs.anchorBoltsPerColumn);
+  const perRow = Math.ceil(nBolts / 2);
+  let drawnBolts = 0;
+  for (let i = 0; i < perRow; i++) {
+    const xPos = perRow === 1 ? bx + 44 : bx + 9 + (i / (perRow - 1)) * 70;
+    for (const yPos of [by + 7, by + 47]) {
+      if (drawnBolts >= nBolts) break;
+      drawnBolts++;
+      els.push(`<circle cx="${xPos}" cy="${yPos}" r="3.2" fill="${pal.bracing}" stroke="${pal.dim}" stroke-width="0.9"/>`);
+    }
   }
-  els.push(`<text x="${rx + rw / 2}" y="${ty + 90}" text-anchor="middle" fill="${pal.dim}" font-size="7.5" font-family="monospace">PL 550×280×${inputs.basePlateThkMm} THK</text>`);
+  els.push(`<text x="${rx + rw / 2}" y="${ty + 90}" text-anchor="middle" fill="${pal.dim}" font-size="7.2" font-family="monospace">PL ${bpL}×${bpW}×${inputs.basePlateThkMm} THK</text>`);
 
   return els.join('\n');
 }
@@ -871,26 +1053,42 @@ function renderFlangeBracingAndEndPlateStrip(
     els.push(`<text x="${cx}" y="${oy + 42 + idx * 17}" fill="${idx === 5 ? pal.dim : pal.text}" font-size="8.5" font-weight="${idx === 5 ? '700' : '400'}" font-family="monospace">${esc(ln)}</text>`);
   });
 
-  // RIGHT BOX: Knee / Splice End-Plate Detail (CP-1 / SP-1)
+  // RIGHT BOX: Knee / Splice / Center Rafter End-Plate Details (CP-1, SP-1, SP-2)
   const rx = ox + halfW + 14;
+  const cp1 = inputs.connColToRaf1!;
+  const sp1 = inputs.connRaf1ToRaf2!;
+  const sp2 = inputs.connRaf2ToCenter!;
   els.push(`<rect x="${rx}" y="${oy}" width="${halfW}" height="${boxH}" fill="none" stroke="${pal.grid}" stroke-width="1"/>`);
-  els.push(`<text x="${rx + 12}" y="${oy + 18}" fill="${pal.rafter}" font-size="10.5" font-weight="700" font-family="monospace">DETAIL OF CP-1 / SP-1 (MOMENT END-PLATE)</text>`);
+  els.push(`<text x="${rx + 12}" y="${oy + 18}" fill="${pal.rafter}" font-size="10.5" font-weight="700" font-family="monospace">MOMENT CONNECTION PLATES (CP-1 / SP-1 / SP-2)</text>`);
 
-  const kx = rx + 30;
+  const kx = rx + 24;
   const ky = oy + 52;
-  els.push(`<polygon points="${kx},${ky + 95} ${kx + 38},${ky + 95} ${kx + 56},${ky} ${kx},${ky}" fill="${pal.col}" fill-opacity="0.22" stroke="${pal.col}" stroke-width="1.5"/>`);
-  els.push(`<polygon points="${kx + 56},${ky} ${kx + 180},${ky - 20} ${kx + 180},${ky + 24} ${kx + 56},${ky + 62}" fill="${pal.rafter}" fill-opacity="0.22" stroke="${pal.rafter}" stroke-width="1.5"/>`);
-  els.push(`<line x1="${kx + 56}" y1="${ky - 6}" x2="${kx + 56}" y2="${ky + 72}" stroke="${pal.dim}" stroke-width="3.5"/>`);
+  els.push(`<polygon points="${kx},${ky + 95} ${kx + 36},${ky + 95} ${kx + 54},${ky} ${kx},${ky}" fill="${pal.col}" fill-opacity="0.22" stroke="${pal.col}" stroke-width="1.5"/>`);
+  els.push(`<polygon points="${kx + 54},${ky} ${kx + 165},${ky - 18} ${kx + 165},${ky + 22} ${kx + 54},${ky + 60}" fill="${pal.rafter}" fill-opacity="0.22" stroke="${pal.rafter}" stroke-width="1.5"/>`);
+  els.push(`<line x1="${kx + 54}" y1="${ky - 6}" x2="${kx + 54}" y2="${ky + 70}" stroke="${pal.dim}" stroke-width="3.5"/>`);
   for (let b = 0; b < 4; b++) {
-    els.push(`<rect x="${kx + 49}" y="${ky + 4 + b * 15}" width="14" height="5" rx="1" fill="${pal.bracing}"/>`);
+    els.push(`<rect x="${kx + 47}" y="${ky + 4 + b * 15}" width="14" height="5" rx="1" fill="${pal.bracing}"/>`);
   }
-  const px2 = rx + 245;
-  els.push(`<rect x="${px2}" y="${oy + 38}" width="76" height="106" fill="${pal.rafter}" fill-opacity="0.14" stroke="${pal.rafter}" stroke-width="1.4"/>`);
-  for (let row = 0; row < 5; row++) {
-    els.push(`<circle cx="${px2 + 20}" cy="${oy + 52 + row * 19}" r="3.2" fill="${pal.bracing}"/>`);
-    els.push(`<circle cx="${px2 + 56}" cy="${oy + 52 + row * 19}" r="3.2" fill="${pal.bracing}"/>`);
+  const px2 = rx + 215;
+  els.push(`<rect x="${px2}" y="${oy + 34}" width="64" height="94" fill="${pal.rafter}" fill-opacity="0.14" stroke="${pal.rafter}" stroke-width="1.4"/>`);
+  const boltRowsShow = Math.min(6, Math.max(3, Math.ceil(cp1.boltCount / 2)));
+  for (let row = 0; row < boltRowsShow; row++) {
+    const byPos = oy + 44 + (row / Math.max(1, boltRowsShow - 1)) * 72;
+    els.push(`<circle cx="${px2 + 16}" cy="${byPos}" r="3" fill="${pal.bracing}"/>`);
+    els.push(`<circle cx="${px2 + 48}" cy="${byPos}" r="3" fill="${pal.bracing}"/>`);
   }
-  els.push(`<text x="${rx + halfW / 2}" y="${oy + boxH - 14}" text-anchor="middle" fill="${pal.dim}" font-size="8.5" font-family="monospace">END PL ${inputs.colFlangeWidthMm - 10}×${inputs.colWebDepthEndMm + 100}×24mm · M20/M24 A325 Gr 8.8/10.9</text>`);
+  const jx = rx + 292;
+  const jointLines = [
+    `CHAIN : ${res.rafterChain.sequenceLabel}`,
+    `CP-1  : COL→R1  PL ${cp1.plateWidthMm}×${cp1.plateHeightMm}×${cp1.plateThkMm} (${cp1.boltCount}-M${cp1.boltDiaMm})`,
+    `SP-1  : R1→R2   PL ${sp1.plateWidthMm}×${sp1.plateHeightMm}×${sp1.plateThkMm} (${sp1.boltCount}-M${sp1.boltDiaMm})`,
+    `SP-2  : R2→CR   PL ${sp2.plateWidthMm}×${sp2.plateHeightMm}×${sp2.plateThkMm} (${sp2.boltCount}-M${sp2.boltDiaMm})`,
+    `GRADE : HSFG Gr ${inputs.boltGrade ?? '8.8'} · STIFFENER ${inputs.stiffenerThkMm ?? 10}mm`,
+  ];
+  jointLines.forEach((ln, idx) => {
+    els.push(`<text x="${jx}" y="${oy + 48 + idx * 17}" fill="${idx === 0 ? pal.col : pal.text}" font-size="7.6" font-weight="${idx === 0 ? '700' : '400'}" font-family="monospace">${esc(ln)}</text>`);
+  });
+  els.push(`<text x="${rx + halfW / 2}" y="${oy + boxH - 12}" text-anchor="middle" fill="${pal.dim}" font-size="8" font-family="monospace">FULL-MOMENT END-PLATE JOINTS · SHOP WELDED / SITE BOLTED</text>`);
 
   return els.join('\n');
 }
@@ -929,17 +1127,17 @@ function renderBracingAndPurlinDetailsStrip(
   els.push(`<line x1="${gx + 23}" y1="${gy + 32}" x2="${gx + 23}" y2="${gy + 82}" stroke="${pal.muted}" stroke-width="4"/>`);
   els.push(`<text x="${x2 + thirdW / 2}" y="${oy + boxH - 12}" text-anchor="middle" fill="${pal.dim}" font-size="8" font-family="monospace">BOX GUTTER ${inputs.gutterWidthMm}×${inputs.gutterDepthMm} · ${res.downPipeCount} PIPES</text>`);
 
-  // Box 3: Purlin Clip & Sag Rod Detail
+  // Box 3: Purlin Clip, Lapping & Sag Rod Detail
   const x3 = x2 + thirdW + 10;
   els.push(`<rect x="${x3}" y="${oy}" width="${thirdW}" height="${boxH}" fill="none" stroke="${pal.grid}" stroke-width="1"/>`);
-  els.push(`<text x="${x3 + 10}" y="${oy + 18}" fill="${pal.purlin}" font-size="9.5" font-weight="700" font-family="monospace">3. PURLIN CLIP &amp; SAG ROD</text>`);
+  els.push(`<text x="${x3 + 10}" y="${oy + 18}" fill="${pal.purlin}" font-size="9.5" font-weight="700" font-family="monospace">3. PURLIN CLEAT, LAP &amp; SAG ROD</text>`);
   const px = x3 + 85;
   const py = oy + 62;
   els.push(`<rect x="${px}" y="${py + 35}" width="110" height="8" fill="${pal.rafter}"/>`);
   els.push(`<polyline points="${px + 25},${py + 35} ${px + 25},${py} ${px + 55},${py} ${px + 55},${py + 12}" fill="none" stroke="${pal.purlin}" stroke-width="2.6"/>`);
   els.push(`<rect x="${px + 12}" y="${py + 12}" width="13" height="23" fill="${pal.dim}" fill-opacity="0.45" stroke="${pal.dim}" stroke-width="1"/>`);
   els.push(`<line x1="${px + 30}" y1="${py + 18}" x2="${px + 95}" y2="${py + 18}" stroke="${pal.bracing}" stroke-width="2"/>`);
-  els.push(`<text x="${x3 + thirdW / 2}" y="${oy + boxH - 12}" text-anchor="middle" fill="${pal.muted}" font-size="8" font-family="monospace">CLEAT PL 100×160×6 · Ø12 SAG ROD</text>`);
+  els.push(`<text x="${x3 + thirdW / 2}" y="${oy + boxH - 12}" text-anchor="middle" fill="${pal.muted}" font-size="7.5" font-family="monospace">${esc(inputs.purlinCleatSpec ?? 'PL 100X160X6')} · LAP ${inputs.purlinLapLengthMm ?? 600}mm · Ø${inputs.sagRodDiaMm ?? 12} SAG</text>`);
 
   return els.join('\n');
 }
@@ -1003,14 +1201,14 @@ function renderTitleBlockSidebar(
   const notes = [
     `1. ALL DIMENSIONS ARE IN MM UNLESS NOTED.`,
     `2. DESIGN CODE: ${inputs.designCode} · STEEL FY=345/250 MPa.`,
-    `3. FRAME: ${frameLabel(inputs).slice(0, 34).toUpperCase()}`,
-    `4. ANCHOR BOLTS: ${inputs.anchorBoltsPerColumn}-M20/24 F1554 Gr36.`,
-    `5. HS BOLTS: A325 Gr 8.8/10.9; CLEATS: Gr 4.6/8.8.`,
-    `6. WELDS: UPTO 25mm=6mm FILLET; >25mm=8mm FILLET.`,
+    `3. RAFTER CHAIN: ${res.rafterChain.sequenceLabel}`,
+    `4. ANCHOR BOLTS: ${inputs.anchorBoltsPerColumn}-M${inputs.anchorBoltDiaMm ?? 20}×${inputs.anchorBoltLengthMm ?? 600} F1554.`,
+    `5. HS BOLTS: Gr ${inputs.boltGrade ?? '8.8'}; CLEATS: ${inputs.purlinCleatSpec ?? 'PL100x160x6'}.`,
+    `6. STIFFENERS: ${inputs.stiffenerThkMm ?? 10}mm COL(${inputs.colStiffenersPerCol ?? 3}) / RAF(${inputs.rafStiffenersPerSide ?? 4}).`,
     `7. FLANGE BRACING: ${res.flangeBracing.profile} (${res.flangeBracing.totalQty} NOS).`,
-    `8. PAINT: ${inputs.paintSystem.toUpperCase()} (${inputs.paintDftMicrons || 100}u DFT).`,
-    `9. ROOF SHEET: ${inputs.sheetSpec.slice(0, 34).toUpperCase()}`,
-    `10. TOTAL STEEL: ${res.totalSteelTonnes.toFixed(2)} MT (${res.steelIntensityKgPerSqm} kg/m2).`,
+    `8. SAG RODS: Ø${inputs.sagRodDiaMm ?? 12} (${inputs.sagRodRowsPerBay ?? 2} ROWS/BAY) · LAP ${inputs.purlinLapLengthMm ?? 600}mm.`,
+    `9. NET STEEL: ${res.totalSteelTonnes.toFixed(2)} MT (${res.totalSteelKg} kg).`,
+    `10. TOTAL W/ WASTAGE: ${res.grossBilledSteelTonnes.toFixed(2)} MT (${res.grossBilledSteelKg} kg).`,
     `11. FABRICATION & ERECTION PER IS:7215 / IS:800.`,
   ];
   notes.forEach((n, idx) => {

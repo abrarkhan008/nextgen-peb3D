@@ -32,6 +32,10 @@ const LAYERS: Array<{ name: string; color: number }> = [
   { name: 'GUTTERS', color: 4 },
   { name: 'DADO_WALL', color: 32 },
   { name: 'FOOTINGS', color: 9 },
+  { name: 'SAG_RODS', color: 2 },
+  { name: 'CONNECTION_PLATES', color: 30 },
+  { name: 'STIFFENERS', color: 4 },
+  { name: 'TURBO_FANS', color: 140 },
   { name: 'DIMENSIONS', color: 2 },
   { name: 'TEXT', color: 7 },
 ];
@@ -122,6 +126,32 @@ export function generateDxfContent(inputs: ProjectInputs, res: EstimationResult)
   for (let p = 1; p < purlinCount; p++) {
     const y = (p / purlinCount) * totalW;
     lines.push({ layer: 'PURLINS', x1: 0, y1: y, x2: L, y2: y });
+  }
+
+  // Sag Rods on Plan
+  if (inputs.includeSagRods ?? true) {
+    const sagRows = inputs.sagRodRowsPerBay ?? 2;
+    for (let b = 0; b < bays; b++) {
+      for (let r = 1; r <= sagRows; r++) {
+        const sx = (b + r / (sagRows + 1)) * bayLen;
+        lines.push({ layer: 'SAG_RODS', x1: sx, y1: 0, x2: sx, y2: totalW });
+      }
+    }
+  }
+
+  // Turbo Fans on Plan
+  if (inputs.turboVentCount > 0) {
+    const tvCount = Math.min(24, inputs.turboVentCount);
+    const bStart = Math.max(1, Math.min(bays, inputs.turboVentStartBay ?? 1));
+    const bEnd = Math.max(bStart, Math.min(bays, inputs.turboVentEndBay ?? bays));
+    const xMin = (bStart - 1) * bayLen;
+    const xMax = bEnd * bayLen;
+    for (let v = 0; v < tvCount; v++) {
+      const tx = xMin + ((v + 0.5) / tvCount) * Math.max(1, xMax - xMin);
+      const ty = W / 2;
+      lines.push({ layer: 'TURBO_FANS', x1: tx - 0.35, y1: ty - 0.35, x2: tx + 0.35, y2: ty + 0.35 });
+      lines.push({ layer: 'TURBO_FANS', x1: tx - 0.35, y1: ty + 0.35, x2: tx + 0.35, y2: ty - 0.35 });
+    }
   }
 
   // Roof Monitor Footprint
@@ -218,6 +248,22 @@ export function generateDxfContent(inputs: ProjectInputs, res: EstimationResult)
   } else {
     lines.push({ layer: 'RAFTERS', x1: 0, y1: csY + H, x2: W / 2, y2: csY + ridgeH });
     lines.push({ layer: 'RAFTERS', x1: W / 2, y1: csY + ridgeH, x2: W, y2: csY + H });
+    // Connection Plates & Splice Marks on Cross Section
+    lines.push({ layer: 'CONNECTION_PLATES', x1: 0.15, y1: csY + H - 0.8, x2: 0.15, y2: csY + H + 0.1 });
+    lines.push({ layer: 'CONNECTION_PLATES', x1: W - 0.15, y1: csY + H - 0.8, x2: W - 0.15, y2: csY + H + 0.1 });
+    const parts = res.rafterChain.partsPerSide;
+    for (let p = 1; p < parts; p++) {
+      const sx1 = (p / parts) * (W / 2);
+      const sy1 = csY + H + (p / parts) * (ridgeH - H);
+      lines.push({ layer: 'CONNECTION_PLATES', x1: sx1, y1: sy1 - 0.6, x2: sx1, y2: sy1 + 0.1 });
+      lines.push({ layer: 'CONNECTION_PLATES', x1: W - sx1, y1: sy1 - 0.6, x2: W - sx1, y2: sy1 + 0.1 });
+    }
+    if (res.rafterChain.includeCenterRafter) {
+      const crH = res.rafterChain.centerRafterSpanM / 2;
+      const crY = csY + ridgeH - (crH / (W / 2)) * (ridgeH - H);
+      lines.push({ layer: 'CONNECTION_PLATES', x1: W / 2 - crH, y1: crY - 0.55, x2: W / 2 - crH, y2: crY + 0.1 });
+      lines.push({ layer: 'CONNECTION_PLATES', x1: W / 2 + crH, y1: crY - 0.55, x2: W / 2 + crH, y2: crY + 0.1 });
+    }
   }
 
   if (isLeanTo) {

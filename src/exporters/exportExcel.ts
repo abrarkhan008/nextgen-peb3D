@@ -55,7 +55,7 @@ export async function downloadExcelReport(inputs: ProjectInputs, res: Estimation
 
   wsCost.mergeCells('C3:G3');
   const metaCell = wsCost.getCell('C3');
-  metaCell.value = `Plan: ${res.planAreaSqm} m² | Built-up: ${res.builtUpAreaSqm} m² | Steel: ${res.totalSteelTonnes} MT (${res.steelIntensityKgPerSqm} kg/m²) | Generated: ${res.generatedAt}`;
+  metaCell.value = `Plan: ${res.planAreaSqm} m² | Net Steel: ${res.totalSteelTonnes.toFixed(2)} MT | Total w/ Wastage: ${res.grossBilledSteelTonnes.toFixed(2)} MT (${res.grossBilledSteelKg.toLocaleString('en-IN')} kg) | Rafters: ${res.rafterChain.sequenceLabel}`;
   metaCell.font = { size: 9, italic: true, color: { argb: 'FF475569' } };
 
   wsCost.addRow([]);
@@ -159,6 +159,39 @@ export async function downloadExcelReport(inputs: ProjectInputs, res: Estimation
   });
   grandRow.getCell(6).numFmt = `#,##0`;
 
+  wsCost.addRow([]);
+  const wtHdr = wsCost.addRow(['', 'STEEL WEIGHT SUMMARY (NET vs WASTAGE vs TOTAL)', 'Unit', 'Net BOM', 'Wastage', 'Total Gross', 'Notes']);
+  wtHdr.eachCell((c) => {
+    c.font = { bold: true, color: { argb: 'FFFFFFFF' }, size: 10 };
+    c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0369A1' } };
+  });
+  const wtKgRow = wsCost.addRow([
+    '',
+    'Total Structural Steel Weight (kg)',
+    'kg',
+    res.totalSteelKg,
+    res.wastageSteelKg,
+    res.grossBilledSteelKg,
+    `Main ${Math.max(5, inputs.wastageMainPct)}% / Sec ${Math.max(5, inputs.wastageSecondaryPct)}% min wastage`,
+  ]);
+  wtKgRow.font = { bold: true };
+  wtKgRow.getCell(4).numFmt = '#,##0';
+  wtKgRow.getCell(5).numFmt = '#,##0';
+  wtKgRow.getCell(6).numFmt = '#,##0';
+  const wtMtRow = wsCost.addRow([
+    '',
+    'Total Structural Steel Weight (Metric Tonnes)',
+    'MT',
+    res.totalSteelTonnes,
+    Math.round((res.wastageSteelKg / 1000) * 1000) / 1000,
+    res.grossBilledSteelTonnes,
+    `${res.steelIntensityKgPerSqm} kg/m² net intensity`,
+  ]);
+  wtMtRow.font = { bold: true };
+  wtMtRow.getCell(4).numFmt = '0.000';
+  wtMtRow.getCell(5).numFmt = '0.000';
+  wtMtRow.getCell(6).numFmt = '0.000';
+
   // =========================================================================
   // SHEET 2: BILL OF MATERIALS
   // =========================================================================
@@ -197,8 +230,25 @@ export async function downloadExcelReport(inputs: ProjectInputs, res: Estimation
   for (const cat of res.categorySummaries) {
     wsBom.addRow([cat.label, cat.weightKg, cat.tonnes, cat.kgPerSqm]);
   }
-  const totSteelRow = wsBom.addRow(['TOTAL STEEL', res.totalSteelKg, res.totalSteelTonnes, res.steelIntensityKgPerSqm]);
+  const totSteelRow = wsBom.addRow(['NET STRUCTURAL STEEL (BOM)', res.totalSteelKg, res.totalSteelTonnes, res.steelIntensityKgPerSqm]);
   totSteelRow.font = { bold: true };
+  const wastRow = wsBom.addRow([
+    `WASTAGE ALLOWANCE (${Math.max(5, inputs.wastageMainPct)}% / ${Math.max(5, inputs.wastageSecondaryPct)}%)`,
+    res.wastageSteelKg,
+    Math.round((res.wastageSteelKg / 1000) * 1000) / 1000,
+    Math.round((res.wastageSteelKg / Math.max(1, res.planAreaSqm)) * 100) / 100,
+  ]);
+  wastRow.font = { italic: true };
+  const grossSteelRow = wsBom.addRow([
+    'TOTAL GROSS STEEL WEIGHT (INCL. WASTAGE)',
+    res.grossBilledSteelKg,
+    res.grossBilledSteelTonnes,
+    Math.round((res.grossBilledSteelKg / Math.max(1, res.planAreaSqm)) * 100) / 100,
+  ]);
+  grossSteelRow.font = { bold: true, color: { argb: 'FF0369A1' } };
+  grossSteelRow.eachCell((c) => {
+    c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE0F2FE' } };
+  });
 
   wsBom.addRow([]);
   const bomHdr = wsBom.addRow(['Mark / Group', 'Item', 'Specification', 'Qty', 'Length each (m)', 'kg each', 'Total kg']);
@@ -228,7 +278,7 @@ export async function downloadExcelReport(inputs: ProjectInputs, res: Estimation
 
   if (inputs.shutters.length > 0) {
     wsBolts.addRow([]);
-    const shHdr = wsBolts.addRow(['Shutter Label', 'Wall & Bay Location', 'Width (m)', 'Height (m)', 'Type & Canopy']);
+    const shHdr = wsBolts.addRow(['Opening Label', 'Wall & Bay Location', 'Width (m)', 'Height (m) / Sill', 'Type & Canopy']);
     shHdr.eachCell((c) => {
       c.font = { bold: true, color: { argb: 'FFFFFFFF' } };
       c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0369A1' } };
@@ -238,7 +288,7 @@ export async function downloadExcelReport(inputs: ProjectInputs, res: Estimation
         s.label,
         `${s.wall.toUpperCase()} wall · Bay/Pos ${s.bayIndex}`,
         s.widthM,
-        s.heightM,
+        `${s.heightM}m (Sill ${(s.sillHeightM ?? 0).toFixed(1)}m)`,
         `${s.type}${s.hasCanopy ? ` + Canopy (${s.canopyProjectionM ?? 1.2}m)` : ''}`,
       ]);
     }
