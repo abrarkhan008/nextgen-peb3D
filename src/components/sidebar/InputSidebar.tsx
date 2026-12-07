@@ -66,7 +66,16 @@ interface Props {
   onResetLogo: () => void;
 }
 
-type SectionKey = 'geometry' | 'decking' | 'members' | 'paint_sheet_shutter' | 'foundations' | 'rates' | 'project';
+type SectionKey =
+  | 'geometry'
+  | 'decking'
+  | 'members'
+  | 'openings'
+  | 'ventilation'
+  | 'paint_sheets'
+  | 'foundations'
+  | 'rates'
+  | 'project';
 
 export function InputSidebar({ inputs, res, logoUrl, onChange, onUploadLogo, onResetLogo }: Props) {
   const [openSec, setOpenSec] = useState<SectionKey>('geometry');
@@ -89,15 +98,22 @@ export function InputSidebar({ inputs, res, logoUrl, onChange, onUploadLogo, onR
       ...inputs,
       buildingType: bt,
       includeDecking: bt === 'multistorey' || bt === 'decking' ? true : inputs.includeDecking,
-      floorCount: bt === 'multistorey' ? Math.max(2, inputs.floorCount) : 1,
+      floorCount: bt === 'multistorey' ? Math.max(3, inputs.floorCount > 1 ? inputs.floorCount : 3) : 1,
+      deckingWidth: bt === 'multistorey' || bt === 'decking' ? inputs.width : inputs.deckingWidth,
+      deckingLength: bt === 'multistorey' || bt === 'decking' ? inputs.length : inputs.deckingLength,
       eaveHeight:
         bt === 'multistorey' && inputs.eaveHeight > 5
           ? 3.8
-          : bt === 'peb' && inputs.eaveHeight < 5
-          ? 6.5
+          : bt !== 'multistorey' && inputs.eaveHeight < 5
+          ? 6.8
           : inputs.eaveHeight,
     };
     onChange({ ...next, ...autoSizeMembers(next) });
+    if (bt === 'decking') {
+      setOpenSec('decking');
+    } else if (bt === 'multistorey') {
+      setOpenSec('geometry');
+    }
   };
 
   const handleFrameTypeChange = (ft: PebFrameType) => {
@@ -149,19 +165,20 @@ export function InputSidebar({ inputs, res, logoUrl, onChange, onUploadLogo, onR
     );
   };
 
-  const handleAddShutter = (kind: 'shutter' | 'door' | 'window' = 'shutter') => {
+  const handleAddShutter = (kind: 'shutter' | 'door' | 'window' | 'louver' = 'shutter') => {
     const idx = inputs.shutters.length + 1;
     const isWin = kind === 'window';
     const isDoor = kind === 'door';
+    const isLouver = kind === 'louver';
     const newShutter: ShutterItem = {
       id: `sh-${Date.now()}`,
-      label: isWin ? `W-${idx}` : isDoor ? `D-${idx}` : `RS-${idx}`,
+      label: isWin ? `W-${idx}` : isDoor ? `D-${idx}` : isLouver ? `LV-${idx}` : `RS-${idx}`,
       wall: 'left',
       bayIndex: Math.min(inputs.bayCount, Math.max(1, idx)),
-      widthM: isWin ? 1.5 : isDoor ? 1.2 : 4.5,
-      heightM: isWin ? 1.2 : isDoor ? 2.1 : Math.min(4.8, Math.max(2.4, inputs.eaveHeight - 1.2)),
-      sillHeightM: isWin ? (inputs.includeDadoWall ? Math.min(inputs.eaveHeight - 1.6, inputs.dadoWallHeightM + 0.1) : 1.2) : 0,
-      type: isWin ? 'window_sliding' : isDoor ? 'personnel_door' : 'motorized_rolling',
+      widthM: isWin ? 1.5 : isLouver ? 1.8 : isDoor ? 1.2 : 4.5,
+      heightM: isWin ? 1.2 : isLouver ? 1.0 : isDoor ? 2.1 : Math.min(4.8, Math.max(2.4, inputs.eaveHeight - 1.2)),
+      sillHeightM: isWin || isLouver ? (inputs.includeDadoWall ? Math.min(inputs.eaveHeight - 1.5, inputs.dadoWallHeightM + 0.1) : 1.2) : 0,
+      type: isWin ? 'window_sliding' : isLouver ? 'louver_vent' : isDoor ? 'personnel_door' : 'motorized_rolling',
       hasCanopy: kind === 'shutter',
       canopyProjectionM: 1.2,
     };
@@ -196,11 +213,8 @@ export function InputSidebar({ inputs, res, logoUrl, onChange, onUploadLogo, onR
 
   return (
     <aside className="w-full lg:w-[390px] xl:w-[415px] shrink-0 bg-slate-900/95 lg:border-r border-slate-800 flex flex-col h-full overflow-hidden">
-      {/* Building Mode Switcher */}
-      <div className="p-3 border-b border-slate-800 bg-slate-950/60">
-        <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 block mb-2">
-          Structure Mode
-        </label>
+      {/* Building Mode Switcher + Quick Section Jump Bar */}
+      <div className="p-2.5 sm:p-3 border-b border-slate-800 bg-slate-950/60 space-y-2 shrink-0">
         <div className="grid grid-cols-3 gap-1.5">
           {[
             { id: 'peb' as const, label: 'PEB Shed' },
@@ -217,6 +231,33 @@ export function InputSidebar({ inputs, res, logoUrl, onChange, onUploadLogo, onR
               }`}
             >
               {m.label}
+            </button>
+          ))}
+        </div>
+
+        {/* 1-Tap Quick Jump Pills so Windows, Doors, Turbo Fans & Decking are immediately visible */}
+        <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
+          {(
+            [
+              { id: 'geometry' as const, label: 'Size' },
+              { id: 'decking' as const, label: 'Decking' },
+              { id: 'members' as const, label: 'Steel/Plates' },
+              { id: 'openings' as const, label: `Doors/Win (${inputs.shutters.length})` },
+              { id: 'ventilation' as const, label: `Turbo Fan (${inputs.turboVentCount})` },
+              { id: 'paint_sheets' as const, label: 'Sheets/Paint' },
+              { id: 'rates' as const, label: 'Rates/5%' },
+            ]
+          ).map((q) => (
+            <button
+              key={q.id}
+              onClick={() => setOpenSec(q.id)}
+              className={`px-2 py-1 text-[10.5px] font-semibold rounded-md border whitespace-nowrap shrink-0 transition ${
+                openSec === q.id
+                  ? 'bg-sky-500/20 text-sky-300 border-sky-500/50'
+                  : 'bg-slate-900 text-slate-400 border-slate-800 hover:text-slate-200'
+              }`}
+            >
+              {q.label}
             </button>
           ))}
         </div>
@@ -277,6 +318,47 @@ export function InputSidebar({ inputs, res, logoUrl, onChange, onUploadLogo, onR
                 </select>
               </div>
             )}
+          </div>
+
+          {inputs.buildingType === 'multistorey' && (
+            <div className="mt-2 bg-amber-950/35 border border-amber-500/40 rounded-lg p-2 flex items-center justify-between gap-2">
+              <div className="text-[11px] text-amber-200">
+                <strong>Multi-Storey G+{Math.max(1, inputs.floorCount - 1)}:</strong> {res.deckingAreaSqm} m² decking · Total Ht {res.totalBuildingHeightM}m
+              </div>
+              <button
+                type="button"
+                onClick={() => setOpenSec('decking')}
+                className="px-2 py-1 text-[10px] font-semibold rounded bg-amber-600 text-white shrink-0"
+              >
+                Edit Decking
+              </button>
+            </div>
+          )}
+
+          {/* Quick 1-Tap Add-on Jump Strip (Doors, Windows, Turbo Fans) */}
+          <div className="mt-2.5 grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              onClick={() => setOpenSec('openings')}
+              className="flex items-center justify-between px-2.5 py-2 rounded-lg bg-orange-950/30 hover:bg-orange-950/50 border border-orange-500/35 text-xs font-semibold text-orange-200 transition"
+            >
+              <span className="flex items-center gap-1.5">
+                <DoorOpen className="w-3.5 h-3.5 text-orange-400" />
+                Doors &amp; Windows
+              </span>
+              <span className="font-mono text-[10px] bg-orange-500/20 px-1.5 py-0.5 rounded">{inputs.shutters.length}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setOpenSec('ventilation')}
+              className="flex items-center justify-between px-2.5 py-2 rounded-lg bg-teal-950/30 hover:bg-teal-950/50 border border-teal-500/35 text-xs font-semibold text-teal-200 transition"
+            >
+              <span className="flex items-center gap-1.5">
+                <Wind className="w-3.5 h-3.5 text-teal-400" />
+                Turbo Fans
+              </span>
+              <span className="font-mono text-[10px] bg-teal-500/20 px-1.5 py-0.5 rounded">{inputs.turboVentCount}</span>
+            </button>
           </div>
 
           <div className="mt-2.5">
@@ -432,9 +514,9 @@ export function InputSidebar({ inputs, res, logoUrl, onChange, onUploadLogo, onR
           </div>
         </Accordion>
 
-        {/* 2. DECKING SHEET & MEZZANINE */}
+        {/* 2. DECKING SHEET, MULTI-STOREY SLABS & MEZZANINE */}
         <Accordion
-          title="2. Decking Sheet & Mezzanine"
+          title={`2. Decking Sheet & Floors (${res.deckingAreaSqm} m²)`}
           icon={<Layers className="w-4 h-4 text-amber-400" />}
           isOpen={openSec === 'decking'}
           onToggle={() => toggle('decking')}
@@ -446,10 +528,11 @@ export function InputSidebar({ inputs, res, logoUrl, onChange, onUploadLogo, onR
               checked={
                 inputs.includeDecking ||
                 inputs.buildingType === 'multistorey' ||
+                inputs.buildingType === 'decking' ||
                 inputs.frameType === 'mezzanine' ||
                 inputs.frameType === 'multilevel_mezzanine'
               }
-              disabled={inputs.buildingType === 'multistorey'}
+              disabled={inputs.buildingType === 'multistorey' || inputs.buildingType === 'decking'}
               onChange={(e) => update('includeDecking', e.target.checked)}
               className="accent-amber-500 w-4 h-4"
             />
@@ -460,27 +543,51 @@ export function InputSidebar({ inputs, res, logoUrl, onChange, onUploadLogo, onR
             inputs.buildingType === 'decking' ||
             inputs.frameType === 'mezzanine' ||
             inputs.frameType === 'multilevel_mezzanine') && (
-            <div className="grid grid-cols-2 gap-2.5">
-              {inputs.buildingType === 'peb' && (
-                <>
-                  <NumInput label="Mezzanine Width (m)" value={inputs.deckingWidth} step={0.5} min={3} max={inputs.width} onChange={(v) => update('deckingWidth', v)} />
-                  <NumInput label="Mezzanine Length (m)" value={inputs.deckingLength} step={0.5} min={3} max={inputs.length} onChange={(v) => update('deckingLength', v)} />
-                </>
+            <div className="space-y-2.5">
+              {inputs.buildingType === 'multistorey' && (
+                <div className="bg-amber-950/30 border border-amber-500/30 rounded-lg p-2 text-[11px] text-amber-200">
+                  Multi-Storey G+{Math.max(1, inputs.floorCount - 1)}: {Math.max(1, inputs.floorCount - 1)} elevated composite decking floor(s) at {inputs.eaveHeight}m c/c ({res.deckingAreaSqm} m²).
+                </div>
               )}
-              <div>
-                <label className="text-[11px] text-slate-400 block mb-1">Decking Sheet TCT</label>
-                <select
-                  value={inputs.deckingThicknessMm}
-                  onChange={(e) => update('deckingThicknessMm', Number(e.target.value))}
-                  className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-100"
-                >
-                  <option value={0.8}>0.8 mm TCT GI 275 GSM</option>
-                  <option value={1.0}>1.0 mm TCT GI 275 GSM</option>
-                  <option value={1.2}>1.2 mm TCT GI 275 GSM</option>
-                </select>
+              <div className="grid grid-cols-2 gap-2">
+                {inputs.buildingType !== 'multistorey' && (
+                  <>
+                    <NumInput label="Decking Width (m)" value={inputs.deckingWidth} step={0.5} min={3} max={inputs.width} onChange={(v) => update('deckingWidth', v)} />
+                    <NumInput label="Decking Length (m)" value={inputs.deckingLength} step={0.5} min={3} max={inputs.length} onChange={(v) => update('deckingLength', v)} />
+                    <NumInput
+                      label="Deck Levels"
+                      value={inputs.mezzanineLevels ?? 1}
+                      step={1}
+                      min={1}
+                      max={5}
+                      onChange={(v) => update('mezzanineLevels', Math.max(1, Math.min(5, Math.round(v))))}
+                    />
+                    <NumInput
+                      label="Deck Elevation (m)"
+                      value={inputs.deckingElevationM ?? 3.6}
+                      step={0.2}
+                      min={2.4}
+                      max={Math.max(3, inputs.eaveHeight - 1)}
+                      onChange={(v) => update('deckingElevationM', v)}
+                    />
+                  </>
+                )}
+                <div>
+                  <label className="text-[11px] text-slate-400 block mb-1">Decking Sheet TCT</label>
+                  <select
+                    value={inputs.deckingThicknessMm}
+                    onChange={(e) => update('deckingThicknessMm', Number(e.target.value))}
+                    className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-2 text-xs text-slate-100"
+                  >
+                    <option value={0.8}>0.8 mm TCT GI 275 GSM</option>
+                    <option value={1.0}>1.0 mm TCT GI 275 GSM</option>
+                    <option value={1.2}>1.2 mm TCT GI 275 GSM</option>
+                  </select>
+                </div>
+                <NumInput label="Joist Spacing (m)" value={inputs.deckingJoistSpacingM ?? 2.2} step={0.2} min={1.2} max={4.0} onChange={(v) => update('deckingJoistSpacingM', v)} />
+                <NumInput label="RCC Slab Depth (mm)" value={inputs.slabThicknessMm} step={5} min={90} onChange={(v) => update('slabThicknessMm', v)} />
+                <NumInput label="Live Load (kN/m²)" value={inputs.deckingLiveLoadKpa} step={0.5} min={2} onChange={(v) => update('deckingLiveLoadKpa', v)} />
               </div>
-              <NumInput label="RCC Slab Depth (mm)" value={inputs.slabThicknessMm} step={5} min={90} onChange={(v) => update('slabThicknessMm', v)} />
-              <NumInput label="Live Load (kN/m²)" value={inputs.deckingLiveLoadKpa} step={0.5} min={2} onChange={(v) => update('deckingLiveLoadKpa', v)} />
             </div>
           )}
         </Accordion>
@@ -586,7 +693,7 @@ export function InputSidebar({ inputs, res, logoUrl, onChange, onUploadLogo, onR
                 return (
                   <div key={key} className="bg-slate-950/75 border border-slate-800 rounded-lg p-2 space-y-1.5">
                     <div className="text-[10.5px] font-semibold text-slate-200">{title}</div>
-                    <div className="grid grid-cols-5 gap-1">
+                    <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5">
                       <NumInput label="W(mm)" value={spec.plateWidthMm} step={10} min={120} onChange={(v) => updateConn(key, { plateWidthMm: v })} />
                       <NumInput label="H(mm)" value={spec.plateHeightMm} step={20} min={250} onChange={(v) => updateConn(key, { plateHeightMm: v })} />
                       <NumInput label="Thk" value={spec.plateThkMm} step={2} min={10} onChange={(v) => updateConn(key, { plateThkMm: v })} />
@@ -1015,12 +1122,330 @@ export function InputSidebar({ inputs, res, logoUrl, onChange, onUploadLogo, onR
           </div>
         </Accordion>
 
-        {/* 4. UNIVERSAL PAINT, SHEETING, ROOF MONITOR, GUTTERS & SHUTTERS + CANOPIES */}
+        {/* 4. DOORS, WINDOWS & ROLLING SHUTTERS (Dedicated Section!) */}
         <Accordion
-          title={`4. Universal Paint, Monitor, Gutters & Shutters (${inputs.shutters.length})`}
-          icon={<Paintbrush className="w-4 h-4 text-orange-400" />}
-          isOpen={openSec === 'paint_sheet_shutter'}
-          onToggle={() => toggle('paint_sheet_shutter')}
+          title={`4. Doors, Windows & Shutters (${inputs.shutters.length})`}
+          icon={<DoorOpen className="w-4 h-4 text-orange-400" />}
+          isOpen={openSec === 'openings'}
+          onToggle={() => toggle('openings')}
+        >
+          <div className="space-y-2.5">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+              <button
+                onClick={() => handleAddShutter('shutter')}
+                className="inline-flex items-center justify-center gap-1 px-2 py-2 text-xs font-semibold rounded-lg bg-orange-600 hover:bg-orange-500 text-white transition"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Shutter
+              </button>
+              <button
+                onClick={() => handleAddShutter('door')}
+                className="inline-flex items-center justify-center gap-1 px-2 py-2 text-xs font-semibold rounded-lg bg-amber-600 hover:bg-amber-500 text-white transition"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Door
+              </button>
+              <button
+                onClick={() => handleAddShutter('window')}
+                className="inline-flex items-center justify-center gap-1 px-2 py-2 text-xs font-semibold rounded-lg bg-sky-600 hover:bg-sky-500 text-white transition"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Window
+              </button>
+              <button
+                onClick={() => handleAddShutter('louver')}
+                className="inline-flex items-center justify-center gap-1 px-2 py-2 text-xs font-semibold rounded-lg bg-teal-600 hover:bg-teal-500 text-white transition"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Louver
+              </button>
+            </div>
+
+            {inputs.shutters.length === 0 ? (
+              <p className="text-xs text-slate-400 bg-slate-950/60 p-3 rounded-lg border border-slate-800">
+                No doors, windows, or shutters added yet. Tap <strong>+ Window</strong>, <strong>+ Door</strong>, or <strong>+ Shutter</strong> above.
+              </p>
+            ) : (
+              <div className="space-y-2 max-h-96 overflow-y-auto pr-1">
+                {inputs.shutters.map((sh) => {
+                  const isWinOrLouver = sh.type === 'window_sliding' || sh.type === 'window_fixed' || sh.type === 'louver_vent';
+                  return (
+                    <div key={sh.id} className="bg-slate-950 border border-slate-800 rounded-lg p-2.5 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <input
+                          type="text"
+                          value={sh.label}
+                          onChange={(e) => updateShutter(sh.id, { label: e.target.value })}
+                          className="w-16 bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs font-mono text-orange-300"
+                        />
+                        <select
+                          value={sh.type}
+                          onChange={(e) => {
+                            const nextType = e.target.value as ShutterType;
+                            const nextIsWin = nextType === 'window_sliding' || nextType === 'window_fixed' || nextType === 'louver_vent';
+                            const nextIsDoor = nextType === 'personnel_door';
+                            updateShutter(sh.id, {
+                              type: nextType,
+                              widthM: nextIsWin ? 1.5 : nextIsDoor ? 1.2 : sh.widthM,
+                              heightM: nextIsWin ? 1.2 : nextIsDoor ? 2.1 : sh.heightM,
+                              sillHeightM: nextIsWin ? (inputs.includeDadoWall ? inputs.dadoWallHeightM + 0.1 : 1.2) : 0,
+                            });
+                          }}
+                          className="flex-1 bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-slate-200"
+                        >
+                          {Object.entries(SHUTTER_TYPE_LABELS).map(([k, v]) => (
+                            <option key={k} value={k}>
+                              {v}
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          onClick={() => removeShutter(sh.id)}
+                          className="p-1.5 text-slate-500 hover:text-rose-400"
+                          title="Remove Opening"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                        <div>
+                          <label className="text-[10px] text-slate-400 block">Wall</label>
+                          <select
+                            value={sh.wall}
+                            onChange={(e) => updateShutter(sh.id, { wall: e.target.value as ShutterWall, bayIndex: 1 })}
+                            className="w-full bg-slate-900 border border-slate-700 rounded px-1.5 py-1.5 text-xs text-slate-100"
+                          >
+                            <option value="left">Left (A)</option>
+                            <option value="right">Right (B)</option>
+                            <option value="front">Front Gable</option>
+                            <option value="rear">Rear Gable</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className="text-[10px] text-slate-400 block">
+                            {sh.wall === 'left' || sh.wall === 'right' ? 'Bay #' : 'Position'}
+                          </label>
+                          {sh.wall === 'left' || sh.wall === 'right' ? (
+                            <select
+                              value={Math.min(inputs.bayCount, sh.bayIndex)}
+                              onChange={(e) => updateShutter(sh.id, { bayIndex: Number(e.target.value) })}
+                              className="w-full bg-slate-900 border border-slate-700 rounded px-1.5 py-1.5 text-xs text-slate-100"
+                            >
+                              {Array.from({ length: inputs.bayCount }, (_, i) => i + 1).map((b) => (
+                                <option key={b} value={b}>
+                                  Bay {b}
+                                </option>
+                              ))}
+                            </select>
+                          ) : (
+                            <select
+                              value={Math.min(3, sh.bayIndex)}
+                              onChange={(e) => updateShutter(sh.id, { bayIndex: Number(e.target.value) })}
+                              className="w-full bg-slate-900 border border-slate-700 rounded px-1.5 py-1.5 text-xs text-slate-100"
+                            >
+                              <option value={1}>Left</option>
+                              <option value={2}>Center</option>
+                              <option value={3}>Right</option>
+                            </select>
+                          )}
+                        </div>
+                        <div>
+                          <label className="text-[10px] text-slate-400 block">Sill Ht (m)</label>
+                          <input
+                            type="number"
+                            step={0.1}
+                            min={0}
+                            value={sh.sillHeightM ?? (isWinOrLouver ? 1.2 : 0)}
+                            onChange={(e) => updateShutter(sh.id, { sillHeightM: Math.max(0, parseFloat(e.target.value) || 0) })}
+                            className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1.5 text-xs font-mono text-slate-100"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-[10px] text-slate-400 block">Width (m)</label>
+                          <input
+                            type="number"
+                            step={0.1}
+                            min={0.6}
+                            value={sh.widthM}
+                            onChange={(e) => updateShutter(sh.id, { widthM: Math.max(0.5, parseFloat(e.target.value) || 1) })}
+                            className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1.5 text-xs font-mono text-slate-100"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-[10px] text-slate-400 block">Height (m)</label>
+                          <input
+                            type="number"
+                            step={0.1}
+                            min={0.6}
+                            value={sh.heightM}
+                            onChange={(e) => updateShutter(sh.id, { heightM: Math.max(0.5, parseFloat(e.target.value) || 1) })}
+                            className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1.5 text-xs font-mono text-slate-100"
+                          />
+                        </div>
+                        <div className="flex items-end pb-1">
+                          <label className="inline-flex items-center gap-1.5 text-xs text-amber-300 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(sh.hasCanopy)}
+                              onChange={(e) => updateShutter(sh.id, { hasCanopy: e.target.checked })}
+                              className="accent-amber-500 w-3.5 h-3.5"
+                            />
+                            <span>Canopy</span>
+                          </label>
+                        </div>
+                      </div>
+
+                      {sh.hasCanopy && (
+                        <div className="flex items-center justify-end gap-2 pt-1 border-t border-slate-800/70">
+                          <span className="text-[10px] text-slate-400">Canopy Projection (m):</span>
+                          <input
+                            type="number"
+                            step={0.1}
+                            min={0.6}
+                            max={3.0}
+                            value={sh.canopyProjectionM ?? 1.2}
+                            onChange={(e) => updateShutter(sh.id, { canopyProjectionM: Math.max(0.6, parseFloat(e.target.value) || 1.2) })}
+                            className="w-16 bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs font-mono text-slate-100"
+                          />
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </Accordion>
+
+        {/* 5. TURBO FANS & ROOF VENTILATION (Dedicated Always-Visible Section!) */}
+        <Accordion
+          title={`5. Turbo Fans (${inputs.turboVentCount}) & Roof Monitor`}
+          icon={<Wind className="w-4 h-4 text-teal-400" />}
+          isOpen={openSec === 'ventilation'}
+          onToggle={() => toggle('ventilation')}
+        >
+          <div className="space-y-3">
+            <div className="bg-slate-950/70 border border-teal-500/30 rounded-lg p-2.5 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-teal-300">Turbo Fans (Roof Ventilators)</span>
+                <div className="flex items-center gap-1">
+                  <button
+                    onClick={() => update('turboVentCount', Math.max(0, inputs.turboVentCount - 1))}
+                    className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-bold"
+                  >
+                    -
+                  </button>
+                  <span className="px-2 font-mono text-xs font-bold text-white">{inputs.turboVentCount}</span>
+                  <button
+                    onClick={() => update('turboVentCount', inputs.turboVentCount + 1)}
+                    className="px-2 py-0.5 rounded bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold"
+                  >
+                    +
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <NumInput label="Turbo Fan Qty" value={inputs.turboVentCount} step={1} min={0} onChange={(v) => update('turboVentCount', Math.max(0, Math.round(v)))} />
+                <div>
+                  <label className="text-[11px] text-slate-400 block mb-1">Throat Diameter</label>
+                  <select
+                    value={inputs.turboVentDiaInch ?? 24}
+                    onChange={(e) => update('turboVentDiaInch', Number(e.target.value) as 18 | 21 | 24 | 30)}
+                    className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-100"
+                  >
+                    <option value={18}>18&quot; SS-304</option>
+                    <option value={21}>21&quot; SS-304</option>
+                    <option value={24}>24&quot; SS-304 (Std)</option>
+                    <option value={30}>30&quot; SS-304 Heavy</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="text-[11px] text-slate-400 block mb-1">Placement</label>
+                  <select
+                    value={inputs.turboVentPlacement ?? 'ridge'}
+                    onChange={(e) => update('turboVentPlacement', e.target.value as TurboVentPlacement)}
+                    className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-100"
+                  >
+                    <option value="ridge">Along Ridge</option>
+                    <option value="left_slope">Left Slope</option>
+                    <option value="right_slope">Right Slope</option>
+                    <option value="both_slopes">Both Slopes</option>
+                  </select>
+                </div>
+                <NumInput label="Skylights (nos)" value={inputs.skylightCount} step={1} min={0} onChange={(v) => update('skylightCount', Math.max(0, Math.round(v)))} />
+                <NumInput label="Start Bay" value={inputs.turboVentStartBay ?? 1} step={1} min={1} max={inputs.bayCount} onChange={(v) => update('turboVentStartBay', Math.max(1, Math.min(inputs.bayCount, Math.round(v))))} />
+                <NumInput label="End Bay" value={inputs.turboVentEndBay ?? inputs.bayCount} step={1} min={1} max={inputs.bayCount} onChange={(v) => update('turboVentEndBay', Math.max(1, Math.min(inputs.bayCount, Math.round(v))))} />
+              </div>
+            </div>
+
+            {/* OPTIONAL PEB ROOF MONITOR */}
+            <div className="space-y-2">
+              <label className="flex items-center justify-between bg-slate-950/70 border border-slate-800 rounded-lg px-2.5 py-2 cursor-pointer">
+                <span className="text-xs font-semibold text-teal-300 flex items-center gap-1.5">
+                  <Wind className="w-3.5 h-3.5" />
+                  PEB Roof Monitor (Optional)
+                </span>
+                <input
+                  type="checkbox"
+                  checked={Boolean(inputs.includeRoofMonitor)}
+                  onChange={(e) => update('includeRoofMonitor', e.target.checked)}
+                  className="accent-teal-500 w-4 h-4"
+                />
+              </label>
+
+              {inputs.includeRoofMonitor && (
+                <div className="bg-slate-950/60 border border-teal-500/30 rounded-lg p-2 space-y-2">
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {(['auto', 'manual'] as const).map((mode) => (
+                      <button
+                        key={mode}
+                        onClick={() => update('roofMonitorMode', mode)}
+                        className={`py-1.5 text-[11px] font-semibold rounded border ${
+                          (inputs.roofMonitorMode ?? 'auto') === mode
+                            ? 'bg-teal-600 text-white border-teal-400'
+                            : 'bg-slate-900 text-slate-300 border-slate-700'
+                        }`}
+                      >
+                        {mode === 'auto' ? 'Automatic Size' : 'Manual W × H'}
+                      </button>
+                    ))}
+                  </div>
+
+                  {inputs.roofMonitorMode === 'manual' ? (
+                    <div className="grid grid-cols-3 gap-1.5">
+                      <NumInput label="Width (m)" value={inputs.roofMonitorWidthM ?? 2.8} step={0.2} min={1.0} max={inputs.width * 0.5} onChange={(v) => update('roofMonitorWidthM', v)} />
+                      <NumInput label="Height (m)" value={inputs.roofMonitorHeightM ?? 1.2} step={0.1} min={0.5} max={4.0} onChange={(v) => update('roofMonitorHeightM', v)} />
+                      <NumInput label="Len (0=Full)" value={inputs.roofMonitorLengthM ?? 0} step={1} min={0} max={inputs.length} onChange={(v) => update('roofMonitorLengthM', v)} />
+                    </div>
+                  ) : (
+                    <div className="text-[11px] font-mono text-teal-200 bg-slate-900/80 px-2 py-1.5 rounded border border-slate-800">
+                      Auto Monitor: {res.roofMonitor.widthM}m W × {res.roofMonitor.heightM}m H × {res.roofMonitor.lengthM}m L
+                    </div>
+                  )}
+
+                  <label className="flex items-center justify-between text-[11px] text-slate-300 cursor-pointer">
+                    <span>Include Side Louvers &amp; Bird Mesh</span>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(inputs.roofMonitorLouvered ?? true)}
+                      onChange={(e) => update('roofMonitorLouvered', e.target.checked)}
+                      className="accent-teal-500"
+                    />
+                  </label>
+                </div>
+              )}
+            </div>
+          </div>
+        </Accordion>
+
+        {/* 6. UNIVERSAL PAINT, SHEETING & GUTTERS */}
+        <Accordion
+          title="6. Paint, Roof/Wall Sheets & Gutters"
+          icon={<Paintbrush className="w-4 h-4 text-sky-400" />}
+          isOpen={openSec === 'paint_sheets'}
+          onToggle={() => toggle('paint_sheets')}
         >
           <div className="space-y-3">
             {/* Universal Paint System */}
@@ -1054,7 +1479,7 @@ export function InputSidebar({ inputs, res, logoUrl, onChange, onUploadLogo, onR
 
               <div>
                 <div className="flex items-center justify-between mb-1">
-                  <span className="text-[11px] text-slate-400">Universal Color Shade ({inputs.steelColor}):</span>
+                  <span className="text-[11px] text-slate-400">Steel Color ({inputs.steelColor}):</span>
                   <label className="inline-flex items-center gap-1 text-[10px] text-sky-300 cursor-pointer">
                     <span>Any Color:</span>
                     <input
@@ -1140,108 +1565,6 @@ export function InputSidebar({ inputs, res, logoUrl, onChange, onUploadLogo, onR
                   />
                 </div>
               </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                <NumInput label="Skylights (nos)" value={inputs.skylightCount} step={1} min={0} onChange={(v) => update('skylightCount', Math.round(v))} />
-                <NumInput label="Turbo Fans (nos)" value={inputs.turboVentCount} step={1} min={0} onChange={(v) => update('turboVentCount', Math.max(0, Math.round(v)))} />
-              </div>
-
-              {/* Turbo Fan (Turbo Ventilator) Full Configuration */}
-              {inputs.turboVentCount > 0 && (
-                <div className="bg-slate-950/70 border border-teal-500/30 rounded-lg p-2 space-y-1.5">
-                  <div className="text-[10.5px] font-semibold text-teal-300">Turbo Fan Placement &amp; Size</div>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    <div>
-                      <label className="text-[10px] text-slate-400 block mb-0.5">Throat Dia</label>
-                      <select
-                        value={inputs.turboVentDiaInch ?? 24}
-                        onChange={(e) => update('turboVentDiaInch', Number(e.target.value) as 18 | 21 | 24 | 30)}
-                        className="w-full bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-[11px] text-slate-100"
-                      >
-                        <option value={18}>18&quot; SS-304</option>
-                        <option value={21}>21&quot; SS-304</option>
-                        <option value={24}>24&quot; SS-304 (Std)</option>
-                        <option value={30}>30&quot; SS-304 Heavy</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label className="text-[10px] text-slate-400 block mb-0.5">Location</label>
-                      <select
-                        value={inputs.turboVentPlacement ?? 'ridge'}
-                        onChange={(e) => update('turboVentPlacement', e.target.value as TurboVentPlacement)}
-                        className="w-full bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-[11px] text-slate-100"
-                      >
-                        <option value="ridge">Along Ridge</option>
-                        <option value="left_slope">Left Slope</option>
-                        <option value="right_slope">Right Slope</option>
-                        <option value="both_slopes">Both Slopes</option>
-                      </select>
-                    </div>
-                  </div>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    <NumInput label="Start Bay" value={inputs.turboVentStartBay ?? 1} step={1} min={1} max={inputs.bayCount} onChange={(v) => update('turboVentStartBay', Math.max(1, Math.min(inputs.bayCount, Math.round(v))))} />
-                    <NumInput label="End Bay" value={inputs.turboVentEndBay ?? inputs.bayCount} step={1} min={1} max={inputs.bayCount} onChange={(v) => update('turboVentEndBay', Math.max(1, Math.min(inputs.bayCount, Math.round(v))))} />
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* OPTIONAL PEB ROOF MONITOR (Auto or Manual Height & Width) */}
-            <div className="pt-2 border-t border-slate-800 space-y-2">
-              <label className="flex items-center justify-between bg-slate-950/70 border border-slate-800 rounded-lg px-2.5 py-2 cursor-pointer">
-                <span className="text-xs font-semibold text-teal-300 flex items-center gap-1.5">
-                  <Wind className="w-3.5 h-3.5" />
-                  PEB Roof Monitor (Optional)
-                </span>
-                <input
-                  type="checkbox"
-                  checked={Boolean(inputs.includeRoofMonitor)}
-                  onChange={(e) => update('includeRoofMonitor', e.target.checked)}
-                  className="accent-teal-500 w-4 h-4"
-                />
-              </label>
-
-              {inputs.includeRoofMonitor && (
-                <div className="bg-slate-950/60 border border-teal-500/30 rounded-lg p-2 space-y-2">
-                  <div className="grid grid-cols-2 gap-1.5">
-                    {(['auto', 'manual'] as const).map((mode) => (
-                      <button
-                        key={mode}
-                        onClick={() => update('roofMonitorMode', mode)}
-                        className={`py-1 text-[11px] font-semibold rounded border ${
-                          (inputs.roofMonitorMode ?? 'auto') === mode
-                            ? 'bg-teal-600 text-white border-teal-400'
-                            : 'bg-slate-900 text-slate-300 border-slate-700'
-                        }`}
-                      >
-                        {mode === 'auto' ? 'Automatic Size' : 'Manual W × H'}
-                      </button>
-                    ))}
-                  </div>
-
-                  {inputs.roofMonitorMode === 'manual' ? (
-                    <div className="grid grid-cols-3 gap-1.5">
-                      <NumInput label="Width (m)" value={inputs.roofMonitorWidthM ?? 2.8} step={0.2} min={1.0} max={inputs.width * 0.5} onChange={(v) => update('roofMonitorWidthM', v)} />
-                      <NumInput label="Height (m)" value={inputs.roofMonitorHeightM ?? 1.2} step={0.1} min={0.5} max={4.0} onChange={(v) => update('roofMonitorHeightM', v)} />
-                      <NumInput label="Len (0=Full)" value={inputs.roofMonitorLengthM ?? 0} step={1} min={0} max={inputs.length} onChange={(v) => update('roofMonitorLengthM', v)} />
-                    </div>
-                  ) : (
-                    <div className="text-[11px] font-mono text-teal-200 bg-slate-900/80 px-2 py-1.5 rounded border border-slate-800">
-                      Auto Monitor: {res.roofMonitor.widthM}m W × {res.roofMonitor.heightM}m H × {res.roofMonitor.lengthM}m L
-                    </div>
-                  )}
-
-                  <label className="flex items-center justify-between text-[11px] text-slate-300 cursor-pointer">
-                    <span>Include Side Louvers &amp; Bird Mesh</span>
-                    <input
-                      type="checkbox"
-                      checked={Boolean(inputs.roofMonitorLouvered ?? true)}
-                      onChange={(e) => update('roofMonitorLouvered', e.target.checked)}
-                      className="accent-teal-500"
-                    />
-                  </label>
-                </div>
-              )}
             </div>
 
             {/* Editable Left & Right Side Gutters */}
@@ -1268,200 +1591,12 @@ export function InputSidebar({ inputs, res, logoUrl, onChange, onUploadLogo, onR
                 </div>
               )}
             </div>
-
-            {/* Shutters, Doors, Windows & Canopies */}
-            <div className="pt-2 border-t border-slate-800">
-              <div className="flex flex-wrap items-center justify-between gap-1.5 mb-2">
-                <span className="text-xs font-semibold text-orange-300 flex items-center gap-1.5">
-                  <DoorOpen className="w-3.5 h-3.5" />
-                  Shutters, Doors &amp; Windows
-                </span>
-                <div className="flex items-center gap-1">
-                  <button
-                    onClick={() => handleAddShutter('shutter')}
-                    className="inline-flex items-center gap-0.5 px-1.5 py-1 text-[10px] font-semibold rounded bg-orange-600 hover:bg-orange-500 text-white transition"
-                  >
-                    <Plus className="w-2.5 h-2.5" />
-                    Shutter
-                  </button>
-                  <button
-                    onClick={() => handleAddShutter('door')}
-                    className="inline-flex items-center gap-0.5 px-1.5 py-1 text-[10px] font-semibold rounded bg-amber-600 hover:bg-amber-500 text-white transition"
-                  >
-                    <Plus className="w-2.5 h-2.5" />
-                    Door
-                  </button>
-                  <button
-                    onClick={() => handleAddShutter('window')}
-                    className="inline-flex items-center gap-0.5 px-1.5 py-1 text-[10px] font-semibold rounded bg-sky-600 hover:bg-sky-500 text-white transition"
-                  >
-                    <Plus className="w-2.5 h-2.5" />
-                    Window
-                  </button>
-                </div>
-              </div>
-
-              {inputs.shutters.length === 0 ? (
-                <p className="text-[11px] text-slate-500 bg-slate-950/60 p-2 rounded border border-slate-800">
-                  No shutters, doors or windows placed. Use the buttons above to add one.
-                </p>
-              ) : (
-                <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
-                  {inputs.shutters.map((sh) => {
-                    const isWinOrLouver = sh.type === 'window_sliding' || sh.type === 'window_fixed' || sh.type === 'louver_vent';
-                    return (
-                      <div key={sh.id} className="bg-slate-950 border border-slate-800 rounded-lg p-2 space-y-1.5">
-                        <div className="flex items-center justify-between gap-2">
-                          <input
-                            type="text"
-                            value={sh.label}
-                            onChange={(e) => updateShutter(sh.id, { label: e.target.value })}
-                            className="w-14 bg-slate-900 border border-slate-700 rounded px-1.5 py-0.5 text-xs font-mono text-orange-300"
-                          />
-                          <select
-                            value={sh.type}
-                            onChange={(e) => {
-                              const nextType = e.target.value as ShutterType;
-                              const nextIsWin = nextType === 'window_sliding' || nextType === 'window_fixed' || nextType === 'louver_vent';
-                              const nextIsDoor = nextType === 'personnel_door';
-                              updateShutter(sh.id, {
-                                type: nextType,
-                                widthM: nextIsWin ? 1.5 : nextIsDoor ? 1.2 : sh.widthM,
-                                heightM: nextIsWin ? 1.2 : nextIsDoor ? 2.1 : sh.heightM,
-                                sillHeightM: nextIsWin ? (inputs.includeDadoWall ? inputs.dadoWallHeightM + 0.1 : 1.2) : 0,
-                              });
-                            }}
-                            className="flex-1 bg-slate-900 border border-slate-700 rounded px-1.5 py-0.5 text-[11px] text-slate-200"
-                          >
-                            {Object.entries(SHUTTER_TYPE_LABELS).map(([k, v]) => (
-                              <option key={k} value={k}>
-                                {v}
-                              </option>
-                            ))}
-                          </select>
-                          <button
-                            onClick={() => removeShutter(sh.id)}
-                            className="p-1 text-slate-500 hover:text-rose-400"
-                            title="Remove Opening"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-
-                        <div className="grid grid-cols-5 gap-1">
-                          <div>
-                            <label className="text-[9.5px] text-slate-400 block">Wall</label>
-                            <select
-                              value={sh.wall}
-                              onChange={(e) => updateShutter(sh.id, { wall: e.target.value as ShutterWall, bayIndex: 1 })}
-                              className="w-full bg-slate-900 border border-slate-700 rounded px-1 py-1 text-[10.5px] text-slate-100"
-                            >
-                              <option value="left">Left (A)</option>
-                              <option value="right">Right (B)</option>
-                              <option value="front">Front</option>
-                              <option value="rear">Rear</option>
-                            </select>
-                          </div>
-                          <div>
-                            <label className="text-[9.5px] text-slate-400 block">
-                              {sh.wall === 'left' || sh.wall === 'right' ? 'Bay #' : 'Pos'}
-                            </label>
-                            {sh.wall === 'left' || sh.wall === 'right' ? (
-                              <select
-                                value={Math.min(inputs.bayCount, sh.bayIndex)}
-                                onChange={(e) => updateShutter(sh.id, { bayIndex: Number(e.target.value) })}
-                                className="w-full bg-slate-900 border border-slate-700 rounded px-1 py-1 text-[10.5px] text-slate-100"
-                              >
-                                {Array.from({ length: inputs.bayCount }, (_, i) => i + 1).map((b) => (
-                                  <option key={b} value={b}>
-                                    B{b}
-                                  </option>
-                                ))}
-                              </select>
-                            ) : (
-                              <select
-                                value={Math.min(3, sh.bayIndex)}
-                                onChange={(e) => updateShutter(sh.id, { bayIndex: Number(e.target.value) })}
-                                className="w-full bg-slate-900 border border-slate-700 rounded px-1 py-1 text-[10.5px] text-slate-100"
-                              >
-                                <option value={1}>Left</option>
-                                <option value={2}>Ctr</option>
-                                <option value={3}>Right</option>
-                              </select>
-                            )}
-                          </div>
-                          <div>
-                            <label className="text-[9.5px] text-slate-400 block">W (m)</label>
-                            <input
-                              type="number"
-                              step={0.1}
-                              min={0.6}
-                              value={sh.widthM}
-                              onChange={(e) => updateShutter(sh.id, { widthM: Math.max(0.5, parseFloat(e.target.value) || 1) })}
-                              className="w-full bg-slate-900 border border-slate-700 rounded px-1 py-1 text-[10.5px] font-mono text-slate-100"
-                            />
-                          </div>
-                          <div>
-                            <label className="text-[9.5px] text-slate-400 block">H (m)</label>
-                            <input
-                              type="number"
-                              step={0.1}
-                              min={0.6}
-                              value={sh.heightM}
-                              onChange={(e) => updateShutter(sh.id, { heightM: Math.max(0.5, parseFloat(e.target.value) || 1) })}
-                              className="w-full bg-slate-900 border border-slate-700 rounded px-1 py-1 text-[10.5px] font-mono text-slate-100"
-                            />
-                          </div>
-                          <div>
-                            <label className="text-[9.5px] text-slate-400 block">Sill (m)</label>
-                            <input
-                              type="number"
-                              step={0.1}
-                              min={0}
-                              value={sh.sillHeightM ?? (isWinOrLouver ? 1.2 : 0)}
-                              onChange={(e) => updateShutter(sh.id, { sillHeightM: Math.max(0, parseFloat(e.target.value) || 0) })}
-                              className="w-full bg-slate-900 border border-slate-700 rounded px-1 py-1 text-[10.5px] font-mono text-slate-100"
-                            />
-                          </div>
-                        </div>
-
-                        <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-800/70">
-                          <label className="inline-flex items-center gap-1.5 text-[11px] text-amber-300 cursor-pointer">
-                            <input
-                              type="checkbox"
-                              checked={Boolean(sh.hasCanopy)}
-                              onChange={(e) => updateShutter(sh.id, { hasCanopy: e.target.checked })}
-                              className="accent-amber-500"
-                            />
-                            <span>Canopy</span>
-                          </label>
-                          {sh.hasCanopy && (
-                            <div className="flex items-center gap-1">
-                              <span className="text-[10px] text-slate-400">Proj (m):</span>
-                              <input
-                                type="number"
-                                step={0.1}
-                                min={0.6}
-                                max={3.0}
-                                value={sh.canopyProjectionM ?? 1.2}
-                                onChange={(e) => updateShutter(sh.id, { canopyProjectionM: Math.max(0.6, parseFloat(e.target.value) || 1.2) })}
-                                className="w-14 bg-slate-900 border border-slate-700 rounded px-1.5 py-0.5 text-[11px] font-mono text-slate-100"
-                              />
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
           </div>
         </Accordion>
 
-        {/* 5. FOUNDATIONS */}
+        {/* 7. FOUNDATIONS */}
         <Accordion
-          title="5. Civil Foundations"
+          title="7. Civil Foundations"
           icon={<ShieldCheck className="w-4 h-4 text-purple-400" />}
           isOpen={openSec === 'foundations'}
           onToggle={() => toggle('foundations')}
@@ -1475,9 +1610,9 @@ export function InputSidebar({ inputs, res, logoUrl, onChange, onUploadLogo, onR
           </div>
         </Accordion>
 
-        {/* 6. UNIT RATES, WASTAGE (MIN 5%) & TAXES */}
+        {/* 8. UNIT RATES, WASTAGE (MIN 5%) & TAXES */}
         <Accordion
-          title="6. Unit Rates, Wastage (5% Min) & GST"
+          title="8. Unit Rates, Wastage (5% Min) & GST"
           icon={<IndianRupee className="w-4 h-4 text-rose-400" />}
           isOpen={openSec === 'rates'}
           onToggle={() => toggle('rates')}
@@ -1518,9 +1653,9 @@ export function InputSidebar({ inputs, res, logoUrl, onChange, onUploadLogo, onR
           </button>
         </Accordion>
 
-        {/* 7. COMPANY LOGO, CAD TITLE BLOCK & CLIENT METADATA */}
+        {/* 9. COMPANY LOGO, CAD TITLE BLOCK & CLIENT METADATA */}
         <Accordion
-          title="7. NextGen-Prefab Logo & CAD Title Block"
+          title="9. NextGen-Prefab Logo & CAD Title Block"
           icon={<Building2 className="w-4 h-4 text-cyan-400" />}
           isOpen={openSec === 'project'}
           onToggle={() => toggle('project')}

@@ -1,6 +1,14 @@
 import * as THREE from 'three';
 import type { ConnectionPlateSpec, EstimationResult, ProjectInputs, ShutterItem } from '../../types/peb';
 
+// Shared unit geometries to avoid thousands of duplicate GPU buffer allocations
+const UNIT_BOX = new THREE.BoxGeometry(1, 1, 1);
+const UNIT_CYL_6 = new THREE.CylinderGeometry(1, 1, 1, 6);
+const UNIT_CYL_8 = new THREE.CylinderGeometry(1, 1, 1, 8);
+const UNIT_CYL_14 = new THREE.CylinderGeometry(1, 1, 1, 14);
+const UNIT_SPHERE_10 = new THREE.SphereGeometry(1, 10, 8);
+const UNIT_UP = new THREE.Vector3(0, 1, 0);
+
 export function createMemberMesh(
   p1: THREE.Vector3,
   p2: THREE.Vector3,
@@ -10,13 +18,10 @@ export function createMemberMesh(
 ): THREE.Mesh {
   const dir = new THREE.Vector3().subVectors(p2, p1);
   const len = Math.max(0.01, dir.length());
-  const geom = new THREE.BoxGeometry(thicknessX, len, thicknessZ);
-  const mesh = new THREE.Mesh(geom, material);
-  const mid = new THREE.Vector3().addVectors(p1, p2).multiplyScalar(0.5);
-  mesh.position.copy(mid);
-  const up = new THREE.Vector3(0, 1, 0);
-  const quat = new THREE.Quaternion().setFromUnitVectors(up, dir.clone().normalize());
-  mesh.quaternion.copy(quat);
+  const mesh = new THREE.Mesh(UNIT_BOX, material);
+  mesh.scale.set(thicknessX, len, thicknessZ);
+  mesh.position.addVectors(p1, p2).multiplyScalar(0.5);
+  mesh.quaternion.setFromUnitVectors(UNIT_UP, dir.normalize());
   return mesh;
 }
 
@@ -42,15 +47,19 @@ export function createTaperedIGirder(
   const side = new THREE.Vector3().crossVectors(uDir, n).normalize();
   const basis = new THREE.Matrix4().makeBasis(n, uDir, side);
 
-  const shape = new THREE.Shape();
-  shape.moveTo(0, 0);
-  shape.lineTo(depthStartM, 0);
-  shape.lineTo(depthEndM, len);
-  shape.lineTo(0, len);
-  shape.closePath();
-
-  const webGeom = new THREE.ExtrudeGeometry(shape, { depth: webThkM, bevelEnabled: false, steps: 1 });
-  webGeom.translate(0, 0, -webThkM / 2);
+  // Tapered web using lightweight 2-triangle BufferGeometry (much faster than ExtrudeGeometry)
+  const hw = webThkM / 2;
+  const positions = new Float32Array([
+    // Front face (+hw)
+    0, 0, hw, depthStartM, 0, hw, depthEndM, len, hw,
+    0, 0, hw, depthEndM, len, hw, 0, len, hw,
+    // Back face (-hw)
+    0, 0, -hw, depthEndM, len, -hw, depthStartM, 0, -hw,
+    0, 0, -hw, 0, len, -hw, depthEndM, len, -hw,
+  ]);
+  const webGeom = new THREE.BufferGeometry();
+  webGeom.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  webGeom.computeVertexNormals();
   const webMesh = new THREE.Mesh(webGeom, steelMat);
   webMesh.applyMatrix4(basis);
   webMesh.position.copy(p1);
@@ -76,10 +85,6 @@ export function createTaperedIGirder(
   return grp;
 }
 
-/**
- * Renders a bolted moment end-plate / splice plate assembly perpendicular to member axis
- * with 2 visible rows of hex bolts matching boltCount & boltDiaMm.
- */
 export function createBoltedConnectionPlate(
   pos: THREE.Vector3,
   axisDir: THREE.Vector3,
@@ -95,30 +100,30 @@ export function createBoltedConnectionPlate(
 
   const pW = Math.max(0.18, spec.plateWidthMm / 1000);
   const pH = Math.max(0.32, spec.plateHeightMm / 1000);
-  const pT = Math.max(0.036, (spec.plateThkMm * 2) / 1000); // double mating plates
+  const pT = Math.max(0.036, (spec.plateThkMm * 2) / 1000);
 
   const basis = new THREE.Matrix4().makeBasis(n, uAxis, side);
-  const plateGeom = new THREE.BoxGeometry(pH, pT, pW);
-  const plateMesh = new THREE.Mesh(plateGeom, plateMat);
-  plateMesh.applyMatrix4(basis);
-  // Shift center slightly along inwardNormal so plate covers full web depth + top/bot extensions
+  const quat = new THREE.Quaternion().setFromRotationMatrix(basis);
+
+  const plateMesh = new THREE.Mesh(UNIT_BOX, plateMat);
+  plateMesh.scale.set(pH, pT, pW);
+  plateMesh.quaternion.copy(quat);
   const centerPos = pos.clone().addScaledVector(n, pH * 0.44);
   plateMesh.position.copy(centerPos);
   grp.add(plateMesh);
 
-  // Bolt rows on both sides of web
-  const rows = Math.max(2, Math.ceil(spec.boltCount / 2));
+  const rows = Math.max(2, Math.min(8, Math.ceil(spec.boltCount / 2)));
   const boltR = Math.max(0.014, (spec.boltDiaMm / 1000) * 0.85);
   const boltLen = pT + 0.045;
-  const boltGeom = new THREE.CylinderGeometry(boltR, boltR, boltLen, 6);
   const zOff = pW * 0.3;
 
   for (let r = 0; r < rows; r++) {
     const frac = rows === 1 ? 0.5 : r / (rows - 1);
     const localY = (frac - 0.5) * (pH * 0.82);
     for (const sz of [-zOff, zOff]) {
-      const bMesh = new THREE.Mesh(boltGeom, boltMat);
-      bMesh.applyMatrix4(basis);
+      const bMesh = new THREE.Mesh(UNIT_CYL_6, boltMat);
+      bMesh.scale.set(boltR, boltLen, boltR);
+      bMesh.quaternion.copy(quat);
       const worldOffset = n.clone().multiplyScalar(localY).addScaledVector(side, sz);
       bMesh.position.copy(centerPos).add(worldOffset);
       grp.add(bMesh);
@@ -128,10 +133,6 @@ export function createBoltedConnectionPlate(
   return grp;
 }
 
-/**
- * Renders advanced column base assembly: footing, pedestal, grout pad,
- * sized base plate, 4 vertical base stiffener gussets, and 4/6/8/10/12+ anchor bolts.
- */
 export function createBasePlateAssembly(
   bx: number,
   z: number,
@@ -150,44 +151,44 @@ export function createBasePlateAssembly(
   const bpT = Math.max(0.032, (inputs.basePlateThkMm || 16) / 1000);
   const centerX = bx + inwardSign * (colD1 * 0.5);
 
-  const pad = new THREE.Mesh(new THREE.BoxGeometry(Math.max(1.6, bpL + 1.0), 0.38, Math.max(1.6, bpW + 1.0)), footingMat);
+  const pad = new THREE.Mesh(UNIT_BOX, footingMat);
+  pad.scale.set(Math.max(1.6, bpL + 1.0), 0.38, Math.max(1.6, bpW + 1.0));
   pad.position.set(centerX, -0.44, z);
   grp.add(pad);
 
-  const ped = new THREE.Mesh(new THREE.BoxGeometry(bpL + 0.24, 0.24, bpW + 0.24), footingMat);
+  const ped = new THREE.Mesh(UNIT_BOX, footingMat);
+  ped.scale.set(bpL + 0.24, 0.24, bpW + 0.24);
   ped.position.set(centerX, -0.15, z);
   grp.add(ped);
 
-  const grout = new THREE.Mesh(new THREE.BoxGeometry(bpL + 0.04, 0.04, bpW + 0.04), groutMat);
+  const grout = new THREE.Mesh(UNIT_BOX, groutMat);
+  grout.scale.set(bpL + 0.04, 0.04, bpW + 0.04);
   grout.position.set(centerX, -0.015, z);
   grp.add(grout);
 
-  const bp = new THREE.Mesh(new THREE.BoxGeometry(bpL, bpT, bpW), basePlateMat);
+  const bp = new THREE.Mesh(UNIT_BOX, basePlateMat);
+  bp.scale.set(bpL, bpT, bpW);
   bp.position.set(centerX, bpT / 2 + 0.005, z);
   grp.add(bp);
 
-  // Base Stiffener Gussets (on outer flanges + web sides)
   if (inputs.includeBaseStiffeners ?? true) {
     const stfH = 0.22;
     for (const sx of [-colD1 * 0.5 - 0.06, colD1 * 0.5 + 0.06]) {
-      const gus = new THREE.Mesh(new THREE.BoxGeometry(0.12, stfH, 0.025), stiffenerMat);
+      const gus = new THREE.Mesh(UNIT_BOX, stiffenerMat);
+      gus.scale.set(0.12, stfH, 0.025);
       gus.position.set(centerX + sx, bpT + stfH / 2, z);
       grp.add(gus);
     }
     for (const sz of [-bpW * 0.26, bpW * 0.26]) {
-      const gusW = new THREE.Mesh(new THREE.BoxGeometry(0.025, stfH, 0.1), stiffenerMat);
+      const gusW = new THREE.Mesh(UNIT_BOX, stiffenerMat);
+      gusW.scale.set(0.025, stfH, 0.1);
       gusW.position.set(centerX, bpT + stfH / 2, z + sz);
       grp.add(gusW);
     }
   }
 
-  // Anchor Bolts (supports 4, 6, 8, 10, 12+)
-  const boltCount = Math.max(4, inputs.anchorBoltsPerColumn || 4);
+  const boltCount = Math.max(4, Math.min(16, inputs.anchorBoltsPerColumn || 4));
   const boltR = Math.max(0.018, ((inputs.anchorBoltDiaMm ?? 20) / 1000) * 0.9);
-  const boltGeom = new THREE.CylinderGeometry(boltR, boltR, 0.16, 8);
-  const nutGeom = new THREE.CylinderGeometry(boltR * 1.85, boltR * 1.85, 0.032, 6);
-  const washerGeom = new THREE.BoxGeometry(boltR * 4.2, 0.012, boltR * 4.2);
-
   const perSide = Math.ceil(boltCount / 2);
   const zRowOff = bpW * 0.36;
   const xStart = -bpL * 0.38;
@@ -201,16 +202,15 @@ export function createBasePlateAssembly(
       placed++;
       const bxPos = centerX + xo;
       const bzPos = z + zo;
-      const rod = new THREE.Mesh(boltGeom, boltMat);
+
+      const rod = new THREE.Mesh(UNIT_CYL_8, boltMat);
+      rod.scale.set(boltR, 0.16, boltR);
       rod.position.set(bxPos, bpT + 0.06, bzPos);
       grp.add(rod);
 
-      const wash = new THREE.Mesh(washerGeom, stiffenerMat);
-      wash.position.set(bxPos, bpT + 0.012, bzPos);
-      grp.add(wash);
-
-      const nut = new THREE.Mesh(nutGeom, boltMat);
-      nut.position.set(bxPos, bpT + 0.04, bzPos);
+      const nut = new THREE.Mesh(UNIT_CYL_6, boltMat);
+      nut.scale.set(boltR * 1.85, 0.036, boltR * 1.85);
+      nut.position.set(bxPos, bpT + 0.036, bzPos);
       grp.add(nut);
     }
   }
@@ -218,40 +218,28 @@ export function createBasePlateAssembly(
   return grp;
 }
 
-/**
- * Renders SS-304 Roof Turbo Ventilator with base curb, throat & turbine fins.
- */
 export function createTurboVentMesh(diaInch: number, mat: THREE.Material, curbMat: THREE.Material): THREE.Group {
   const grp = new THREE.Group();
   const r = Math.max(0.22, (diaInch * 0.0254) / 2);
 
-  const curb = new THREE.Mesh(new THREE.BoxGeometry(r * 2.6, 0.08, r * 2.6), curbMat);
+  const curb = new THREE.Mesh(UNIT_BOX, curbMat);
+  curb.scale.set(r * 2.6, 0.08, r * 2.6);
   curb.position.y = 0.04;
   grp.add(curb);
 
-  const throat = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.9, r * 1.08, 0.28, 16), mat);
+  const throat = new THREE.Mesh(UNIT_CYL_14, mat);
+  throat.scale.set(r * 0.98, 0.28, r * 0.98);
   throat.position.y = 0.22;
   grp.add(throat);
 
-  const turbine = new THREE.Mesh(new THREE.SphereGeometry(r * 1.18, 14, 10), mat);
-  turbine.scale.set(1, 0.78, 1);
+  const turbine = new THREE.Mesh(UNIT_SPHERE_10, mat);
+  turbine.scale.set(r * 1.18, r * 0.9, r * 1.18);
   turbine.position.y = 0.46;
   grp.add(turbine);
-
-  // Vane ribs for realistic turbine look
-  for (let v = 0; v < 6; v++) {
-    const rib = new THREE.Mesh(new THREE.TorusGeometry(r * 1.18, 0.014, 6, 16), curbMat);
-    rib.rotation.y = (v / 6) * Math.PI;
-    rib.position.y = 0.46;
-    grp.add(rib);
-  }
 
   return grp;
 }
 
-/**
- * Renders Rolling Shutters, Doors, Windows (at sillHeightM) & Louvers in 3D.
- */
 export function createOpeningMesh(
   sh: ShutterItem,
   inputs: ProjectInputs,
@@ -281,42 +269,47 @@ export function createOpeningMesh(
   const isPersonnel = sh.type === 'personnel_door';
   const isSlidingDoor = sh.type === 'sliding_door';
 
-  const jambLeft = new THREE.Mesh(new THREE.BoxGeometry(0.12, shH, 0.2), frameMat);
+  const jambLeft = new THREE.Mesh(UNIT_BOX, frameMat);
+  jambLeft.scale.set(0.12, shH, 0.2);
   jambLeft.position.set(-shW / 2 - 0.04, midY, 0);
   grp.add(jambLeft);
 
-  const jambRight = new THREE.Mesh(new THREE.BoxGeometry(0.12, shH, 0.2), frameMat);
+  const jambRight = new THREE.Mesh(UNIT_BOX, frameMat);
+  jambRight.scale.set(0.12, shH, 0.2);
   jambRight.position.set(shW / 2 + 0.04, midY, 0);
   grp.add(jambRight);
 
   if (isWindow || isLouver) {
-    // Sill & Header bar
-    const sillBar = new THREE.Mesh(new THREE.BoxGeometry(shW + 0.2, 0.09, 0.24), frameMat);
+    const sillBar = new THREE.Mesh(UNIT_BOX, frameMat);
+    sillBar.scale.set(shW + 0.2, 0.09, 0.24);
     sillBar.position.set(0, sill, 0);
     grp.add(sillBar);
 
-    const headBar = new THREE.Mesh(new THREE.BoxGeometry(shW + 0.2, 0.09, 0.24), frameMat);
+    const headBar = new THREE.Mesh(UNIT_BOX, frameMat);
+    headBar.scale.set(shW + 0.2, 0.09, 0.24);
     headBar.position.set(0, sill + shH, 0);
     grp.add(headBar);
 
     if (isWindow) {
-      const pane = new THREE.Mesh(new THREE.BoxGeometry(shW, shH - 0.08, 0.05), glassMat);
+      const pane = new THREE.Mesh(UNIT_BOX, glassMat);
+      pane.scale.set(shW, Math.max(0.1, shH - 0.08), 0.05);
       pane.position.set(0, midY, 0);
       grp.add(pane);
-      // Center vertical mullion
-      const mullionCount = Math.max(1, Math.floor(shW / 1.0));
+
+      const mullionCount = Math.max(2, Math.floor(shW / 0.9));
       for (let m = 1; m < mullionCount; m++) {
         const mx = -shW / 2 + (m / mullionCount) * shW;
-        const mul = new THREE.Mesh(new THREE.BoxGeometry(0.05, shH, 0.1), frameMat);
+        const mul = new THREE.Mesh(UNIT_BOX, frameMat);
+        mul.scale.set(0.05, shH, 0.1);
         mul.position.set(mx, midY, 0);
         grp.add(mul);
       }
     } else {
-      // Louver slats
-      const slatCount = Math.max(4, Math.round(shH * 6));
+      const slatCount = Math.max(4, Math.min(10, Math.round(shH * 5)));
       for (let s = 1; s < slatCount; s++) {
         const sy = sill + (s / slatCount) * shH;
-        const blade = new THREE.Mesh(new THREE.BoxGeometry(shW, 0.03, 0.14), slatMat);
+        const blade = new THREE.Mesh(UNIT_BOX, slatMat);
+        blade.scale.set(shW, 0.03, 0.14);
         blade.position.set(0, sy, 0);
         blade.rotation.x = 0.45;
         grp.add(blade);
@@ -324,44 +317,36 @@ export function createOpeningMesh(
     }
   } else {
     const hoodH = isPersonnel ? 0.14 : isSlidingDoor ? 0.22 : 0.38;
-    const hood = new THREE.Mesh(new THREE.BoxGeometry(shW + 0.26, hoodH, 0.32), frameMat);
+    const hood = new THREE.Mesh(UNIT_BOX, frameMat);
+    hood.scale.set(shW + 0.26, hoodH, 0.32);
     hood.position.set(0, sill + shH + hoodH / 2 - 0.04, 0);
     grp.add(hood);
 
-    const curtain = new THREE.Mesh(
-      new THREE.BoxGeometry(shW, shH, 0.08),
-      isPersonnel ? frameMat : slatMat
-    );
+    const curtain = new THREE.Mesh(UNIT_BOX, isPersonnel ? frameMat : slatMat);
+    curtain.scale.set(shW, shH, 0.08);
     curtain.position.set(0, midY, 0);
     grp.add(curtain);
 
     if (isPersonnel) {
-      const visionGlass = new THREE.Mesh(new THREE.BoxGeometry(shW * 0.42, shH * 0.25, 0.11), glassMat);
+      const visionGlass = new THREE.Mesh(UNIT_BOX, glassMat);
+      visionGlass.scale.set(shW * 0.42, shH * 0.25, 0.11);
       visionGlass.position.set(0, sill + shH * 0.68, 0);
       grp.add(visionGlass);
     } else if (isSlidingDoor) {
-      const centerSplit = new THREE.Mesh(new THREE.BoxGeometry(0.06, shH, 0.12), frameMat);
+      const centerSplit = new THREE.Mesh(UNIT_BOX, frameMat);
+      centerSplit.scale.set(0.06, shH, 0.12);
       centerSplit.position.set(0, midY, 0);
       grp.add(centerSplit);
-    } else {
-      const slatCount = Math.max(6, Math.round(shH * 3.5));
-      const ribMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.45, roughness: 0.5 });
-      for (let s = 1; s < slatCount; s++) {
-        const sy = sill + (s / slatCount) * shH;
-        const rib = new THREE.Mesh(new THREE.BoxGeometry(shW - 0.04, 0.025, 0.11), ribMat);
-        rib.position.set(0, sy, 0);
-        grp.add(rib);
-      }
     }
   }
 
-  // Optional Canopy
   if (sh.hasCanopy) {
     const proj = Math.max(0.6, sh.canopyProjectionM ?? 1.2);
     const cWidth = shW + 0.6;
     const canopyY = sill + shH + 0.32;
 
-    const canopySheet = new THREE.Mesh(new THREE.BoxGeometry(cWidth, 0.06, proj), canopyMat);
+    const canopySheet = new THREE.Mesh(UNIT_BOX, canopyMat);
+    canopySheet.scale.set(cWidth, 0.06, proj);
     canopySheet.position.set(0, canopyY - 0.08, proj / 2 + 0.05);
     canopySheet.rotation.x = 0.14;
     grp.add(canopySheet);

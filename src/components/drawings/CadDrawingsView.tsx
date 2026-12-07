@@ -23,7 +23,7 @@ const SHEETS: Array<{ id: CadSheetType; label: string; shortLabel: string }> = [
 
 export function CadDrawingsView({ inputs, res, logoUrl }: Props) {
   const [sheet, setSheet] = useState<CadSheetType>('gad');
-  const [theme, setTheme] = useState<CadTheme>('dark');
+  const [theme, setTheme] = useState<CadTheme>('print');
   const [zoom, setZoom] = useState(1);
   const [logoDataUrl, setLogoDataUrl] = useState<string | undefined>(undefined);
 
@@ -55,7 +55,7 @@ export function CadDrawingsView({ inputs, res, logoUrl }: Props) {
 
   const handleDownloadPng = async () => {
     const printSvg = renderCadSvg(sheet, inputs, res, theme, false, logoDataUrl);
-    const dataUrl = await svgToPngDataUrl(printSvg, 2100, 1440);
+    const dataUrl = await svgToPngDataUrl(printSvg, 2800, 1920);
     const a = document.createElement('a');
     a.href = dataUrl;
     a.download = `${inputs.projectCode}_${sheet}.png`;
@@ -106,7 +106,7 @@ export function CadDrawingsView({ inputs, res, logoUrl }: Props) {
               {zoom === 1 ? 'Fit' : `${Math.round(zoom * 100)}%`}
             </button>
             <button
-              onClick={() => setZoom((z) => Math.min(3.0, +(z + 0.25).toFixed(2)))}
+              onClick={() => setZoom((z) => Math.min(4.0, +(z + 0.25).toFixed(2)))}
               className="p-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700"
               title="Zoom In"
             >
@@ -163,11 +163,11 @@ export function CadDrawingsView({ inputs, res, logoUrl }: Props) {
       {/* Pan & Zoom Drawing Canvas — never clips left/top on mobile/tablet when zoomed */}
       <div className="flex-1 overflow-auto cad-grid-bg p-2 sm:p-4 touch-pan-x touch-pan-y">
         <div
-          className="m-auto shadow-2xl rounded-lg overflow-hidden border border-slate-700/80 aspect-[1400/960]"
+          className="m-auto shadow-2xl rounded-lg overflow-hidden border border-slate-700/80 aspect-[1680/1152]"
           style={{
             width: zoom === 1 ? '100%' : `${Math.round(zoom * 100)}%`,
-            maxWidth: zoom === 1 ? '1320px' : 'none',
-            minWidth: zoom > 1 ? `${Math.round(zoom * 880)}px` : '280px',
+            maxWidth: zoom === 1 ? '1440px' : 'none',
+            minWidth: zoom > 1 ? `${Math.round(zoom * 960)}px` : '280px',
           }}
           dangerouslySetInnerHTML={{ __html: svgMarkup }}
         />

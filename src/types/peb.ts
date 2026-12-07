@@ -121,6 +121,8 @@ export interface ProjectInputs {
   deckingThicknessMm: number;
   slabThicknessMm: number;
   deckingLiveLoadKpa: number;
+  deckingElevationM?: number;
+  deckingJoistSpacingM?: number;
 
   // Structural Member Sizing
   colWebDepthStartMm: number;

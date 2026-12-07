@@ -207,7 +207,7 @@ export function calculateEstimation(rawInputs: ProjectInputs): EstimationResult 
 
   const ridgeHeightM = round2(totalBuildingHeightM + riseM);
 
-  const interiorColumnLines =
+  const baseInteriorLines =
     ft === 'multi_span_1' || ft === 'curve_lrfm_1' || ft === 'mono_lrfm_1'
       ? 1
       : ft === 'multi_span_2' || ft === 'mono_lrfm_2'
@@ -217,6 +217,11 @@ export function calculateEstimation(rawInputs: ProjectInputs): EstimationResult 
       : ft === 'mezzanine' || ft === 'multilevel_mezzanine'
       ? Math.max(1, Math.min(3, Math.floor(width / 12)))
       : 0;
+
+  const interiorColumnLines =
+    inputs.buildingType === 'multistorey'
+      ? Math.max(baseInteriorLines, Math.max(1, Math.min(4, Math.floor(width / 9))))
+      : baseInteriorLines;
 
   const leanToColumnLines = isLeanTo ? 1 : 0;
   const columnsPerFrame = 2 + interiorColumnLines + leanToColumnLines;
@@ -513,9 +518,11 @@ export function calculateEstimation(rawInputs: ProjectInputs): EstimationResult 
       ? Math.max(1, floorCount - 1)
       : ft === 'multilevel_mezzanine'
       ? Math.max(2, Math.min(5, Math.round(inputs.mezzanineLevels || 3)))
+      : inputs.buildingType === 'decking'
+      ? Math.max(1, Math.min(5, Math.round(inputs.mezzanineLevels || 1)))
       : ft === 'mezzanine'
       ? Math.max(1, Math.round(inputs.mezzanineLevels || 1))
-      : inputs.includeDecking || inputs.buildingType === 'decking'
+      : inputs.includeDecking
       ? 1
       : 0;
 
@@ -529,7 +536,8 @@ export function calculateEstimation(rawInputs: ProjectInputs): EstimationResult 
     const dFrames = dBays + 1;
     const primaryBeamKgPerM = 58.0;
     const secondaryBeamKgPerM = 34.0;
-    const secBeamLines = Math.max(2, Math.floor(dW / 2.5) + 1);
+    const joistSpacing = Math.max(1.2, inputs.deckingJoistSpacingM || 2.2);
+    const secBeamLines = Math.max(2, Math.floor(dW / joistSpacing) + 1);
 
     const pBeamEachKg = round1(dW * primaryBeamKgPerM);
     const sBeamEachKg = round1(baySpacingM * secondaryBeamKgPerM);

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Box,
   Calculator,
@@ -65,6 +65,8 @@ export function App() {
 
   const view3dRef = useRef<Structural3DHandle | null>(null);
   const res = useMemo(() => calculateEstimation(inputs), [inputs]);
+  const deferredInputs = useDeferredValue(inputs);
+  const deferredRes = useDeferredValue(res);
 
   useEffect(() => {
     try {
@@ -346,14 +348,16 @@ export function App() {
             ))}
           </div>
 
-          {/* TAB CONTENT */}
+          {/* TAB CONTENT (Keep 3D mounted for instant 0ms switching & zero lag) */}
           <div
-            className={`flex-1 min-h-0 p-2 sm:p-3 ${
+            className={`flex-1 min-h-0 p-1.5 sm:p-3 ${
               activeTab === '3d' || activeTab === 'cad' ? 'overflow-hidden flex flex-col' : 'overflow-y-auto'
             }`}
           >
-            {activeTab === '3d' && <Structural3DView ref={view3dRef} inputs={inputs} res={res} />}
-            {activeTab === 'cad' && <CadDrawingsView inputs={inputs} res={res} logoUrl={logoUrl} />}
+            <div className={activeTab === '3d' ? 'flex-1 min-h-0 flex flex-col' : 'hidden'}>
+              <Structural3DView ref={view3dRef} inputs={deferredInputs} res={deferredRes} />
+            </div>
+            {activeTab === 'cad' && <CadDrawingsView inputs={deferredInputs} res={deferredRes} logoUrl={logoUrl} />}
             {activeTab === 'bom' && <BomTableView inputs={inputs} res={res} />}
             {activeTab === 'quotation' && (
               <QuotationTableView
