@@ -42,6 +42,39 @@ export type BracingSection = 'ROD20' | 'ROD16' | 'CHS114' | 'CHS88' | 'ISA65';
 
 export type BoltDiaMm = 12 | 16 | 20 | 24 | 27 | 30 | 36;
 export type TurboVentPlacement = 'ridge' | 'left_slope' | 'right_slope' | 'both_slopes';
+export type KneeJointType = 'side_mount' | 'top_mount';
+export type SkylightAlignment = 'staggered' | 'bay_center' | 'continuous_strip' | 'eave_line' | 'ridge_line';
+export type SkylightSide = 'both_slopes' | 'left_slope' | 'right_slope';
+export type StaircasePosition = 'left_bay' | 'right_bay' | 'center' | 'front_left' | 'rear_right';
+
+export interface TurboVentPositionItem {
+  id: string;
+  bayIndex: number; // 1-based bay #
+  placement: 'ridge' | 'left_slope' | 'right_slope';
+  bayOffsetPct?: number; // 10..90% along bay length
+  slopeOffsetPct?: number; // 15..85% from eave to ridge
+}
+
+export interface CustomCostItem {
+  id: string;
+  description: string;
+  unit: string;
+  quantity: number;
+  rate: number;
+  basis?: string;
+}
+
+export interface StaircaseConfig {
+  id: string;
+  label: string;
+  bayIndex: number; // 1-based bay #
+  position: StaircasePosition;
+  stairWidthM: number;
+  stepsPerFloor: number; // editable step count (add/delete steps)
+  stepRiserMm: number;
+  stepTreadMm: number;
+  includeHandrail: boolean;
+}
 
 export interface ConnectionPlateSpec {
   plateWidthMm: number;
@@ -137,10 +170,39 @@ export interface ProjectInputs {
   rafFlangeWidthMm: number;
   rafFlangeThkMm: number;
 
+  // Rafter R2 & Center Rafter Independent Sizing (Taper - Equal - Taper)
+  raf2ProfileType?: 'equal' | 'taper';
+  raf2WebDepthStartMm?: number;
+  raf2WebDepthEndMm?: number;
+  raf2WebThkMm?: number;
+  raf2FlangeWidthMm?: number;
+  raf2FlangeThkMm?: number;
+  centerRafterWebDepthEndMm?: number;
+  rafterLengthMode?: 'auto' | 'manual';
+  raf1LengthM?: number;
+  raf2LengthM?: number;
+  raf3LengthM?: number;
+  kneeJointType?: KneeJointType;
+
   // Rafter Dividing Parts & Center Rafter (e.g. R1 - R2 - Center Rafter - R2 - R1)
   rafterPartsPerSide?: 1 | 2 | 3;
   includeCenterRafter?: boolean;
   centerRafterSpanM?: number;
+
+  // Gable End Wind Columns & Footings
+  includeWindColumns?: boolean;
+  windColumnsPerGable?: number;
+  windColumnSection?: string;
+  windColAnchorBoltsPerCol?: number;
+  windColAnchorBoltDiaMm?: BoltDiaMm;
+  windColBasePlateLengthMm?: number;
+  windColBasePlateWidthMm?: number;
+  windColBasePlateThkMm?: number;
+  includeWindColFootings?: boolean;
+
+  // Staircase & Steps (for Decking Sheet & Multi-Storey)
+  includeStaircase?: boolean;
+  staircases?: StaircaseConfig[];
 
   // Connection Plates & Splice Bolts (Col-to-R1, R1-to-R2, R2-to-Center/Ridge)
   boltGrade?: '8.8' | '10.9';
@@ -159,7 +221,11 @@ export interface ProjectInputs {
   purlinSpacingM: number;
   includePurlinLapping?: boolean;
   purlinLapLengthMm?: number;
+  purlinCleatMode?: 'preset' | 'custom';
   purlinCleatSpec?: string;
+  customCleatWidthMm?: number;
+  customCleatHeightMm?: number;
+  customCleatThkMm?: number;
   purlinCleatBoltsEach?: 2 | 4;
   includeSagRods?: boolean;
   sagRodDiaMm?: 10 | 12 | 16;
@@ -168,14 +234,23 @@ export interface ProjectInputs {
 
   girtProfile: string;
   girtLinesPerWall: number;
+  includeWallGirts?: boolean;
+  includeGableGirts?: boolean;
+  includeTieBeams?: boolean;
+  intermediateTieBeamLines?: number;
   eaveStrutProfile: string;
   bracedBayPairs: number;
   bracings?: BracingItem[];
 
   // Flange Bracing (Raker Angle) Parameters
+  flangeBraceMode?: 'preset' | 'custom';
   flangeBraceProfile?: string;
+  customFlangeBraceLegAMm?: number;
+  customFlangeBraceLegBMm?: number;
+  customFlangeBraceThkMm?: number;
   flangeBraceRafterInterval?: 1 | 2 | 3; // 1 = every purlin, 2 = alternate purlin, 3 = every 3rd purlin
   flangeBraceColPerSide?: number;
+  endWallOneSideFlangeBrace?: boolean;
   flangeBraceLengthMode?: 'auto' | 'manual';
   flangeBraceManualLengthM?: number;
 
@@ -196,11 +271,14 @@ export interface ProjectInputs {
   basePlateThkMm: number;
   includeBaseStiffeners?: boolean;
 
-  // Paint & Surface Finish (Including Universal Paint)
+  // Paint & Surface Finish (Including Universal Paint & Area Calculation)
   paintSystem: PaintSystem;
   customPaintName?: string;
   paintDftMicrons?: number;
   paintCoats?: number;
+  paintAreaMode?: 'auto' | 'manual';
+  manualPaintAreaSqm?: number;
+  includeSecondaryInPaint?: boolean;
   steelColor: string;
 
   // Cladding & Sheeting
@@ -217,12 +295,19 @@ export interface ProjectInputs {
   gutterDepthMm: number;
   downPipeSpacingM: number;
 
+  includeSkylights?: boolean;
   skylightCount: number;
+  skylightAlignment?: SkylightAlignment;
+  skylightSide?: SkylightSide;
+  skylightWidthM?: number;
+  skylightLengthM?: number;
   turboVentCount: number;
   turboVentDiaInch?: 18 | 21 | 24 | 30;
   turboVentPlacement?: TurboVentPlacement;
   turboVentStartBay?: number;
   turboVentEndBay?: number;
+  turboVentPositionMode?: 'auto' | 'custom';
+  turboVentCustomPositions?: TurboVentPositionItem[];
 
   // Rolling Shutters, Doors & Windows (Placed per Wall & Bay)
   shutters: ShutterItem[];
@@ -231,12 +316,19 @@ export interface ProjectInputs {
   includeFoundations: boolean;
   soilBearingCapacityKpa: number;
 
-  // Commercial / Unit Rates & Wastage (Min 5%)
+  // Commercial / Unit Rates, Fabrication Charges, Custom Notes & Extra Items
   rates: UnitRates;
   wastageMainPct: number;
   wastageSecondaryPct: number;
   contingencyPct: number;
   gstPct: number;
+  includeFabricationCharges?: boolean;
+  fabricationChargeMode?: 'per_kg' | 'lumpsum';
+  fabricationRatePerKg?: number;
+  fabricationLumpsum?: number;
+  customCostItems?: CustomCostItem[];
+  customGeneralNotes?: string[];
+  cadSingleSideLabels?: boolean;
 }
 
 export interface UnitRates {
@@ -308,6 +400,7 @@ export interface CostEstimateLine {
   sl: number | null;
   section:
     | 'STRUCTURAL STEEL'
+    | 'FABRICATION, LABOUR & ACCESSORIES'
     | 'SURFACE PAINTING & COATING'
     | 'DECKING & FLOOR SLAB'
     | 'ROOF, WALL SHEETING & SHUTTERS'
@@ -318,6 +411,12 @@ export interface CostEstimateLine {
   rate: number;
   amount: number;
   basis: string;
+}
+
+export interface PaintBreakdownItem {
+  memberGroup: string;
+  areaSqm: number;
+  formulaNote: string;
 }
 
 export interface CategorySummary {
@@ -365,9 +464,34 @@ export interface RafterChainSummary {
   partsPerSide: 1 | 2 | 3;
   includeCenterRafter: boolean;
   centerRafterSpanM: number;
+  centerSlopeLenM: number;
   sequenceLabel: string;
   sidePartLengthsM: number[];
+  totalRafterLengthPerSideM: number;
   spliceJointsPerFrame: number;
+  kneeJointType: KneeJointType;
+}
+
+export interface StaircaseSummary {
+  enabled: boolean;
+  count: number;
+  totalSteps: number;
+  totalSteelKg: number;
+  stringerKg: number;
+  treadPlateKg: number;
+  handrailKg: number;
+}
+
+export interface WindColumnSummary {
+  enabled: boolean;
+  perGableCount: number;
+  totalCount: number;
+  section: string;
+  boltsPerCol: number;
+  boltDiaMm: BoltDiaMm;
+  totalBolts: number;
+  steelWeightKg: number;
+  footingCount: number;
 }
 
 export interface EstimationResult {
@@ -404,7 +528,11 @@ export interface EstimationResult {
   rafterChain: RafterChainSummary;
   flangeBracing: FlangeBracingCalculation;
   roofMonitor: RoofMonitorSummary;
+  staircaseSummary: StaircaseSummary;
+  windColumnSummary: WindColumnSummary;
+  paintBreakdown: PaintBreakdownItem[];
   resolvedBracings: BracingItem[];
+  resolvedTurboVents: TurboVentPositionItem[];
 
   categorySummaries: CategorySummary[];
   totalSteelKg: number; // Net BOM Structural Steel (excluding decking sheets)
@@ -419,6 +547,7 @@ export interface EstimationResult {
   costLines: CostEstimateLine[];
 
   steelSubtotal: number;
+  fabricationSubtotal: number;
   paintSubtotal: number;
   deckingSubtotal: number;
   claddingSubtotal: number;

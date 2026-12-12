@@ -132,7 +132,7 @@ export function renderCadSvg(
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${SHEET_W} ${SHEET_H}" ${sizeAttrs} style="background:${pal.bg};display:block;width:100%;height:auto">${els.join('\n')}</svg>`;
 }
 
-export async function svgToPngDataUrl(svgString: string, width = 2800, height = 1920): Promise<string> {
+export async function svgToPngDataUrl(svgString: string, width = 3600, height = 2468): Promise<string> {
   return new Promise((resolve, reject) => {
     const img = new Image();
     const blob = new Blob([svgString], { type: 'image/svg+xml;charset=utf-8' });
@@ -147,6 +147,8 @@ export async function svgToPngDataUrl(svgString: string, width = 2800, height = 
         reject(new Error('Canvas context unavailable'));
         return;
       }
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
       ctx.fillStyle = '#ffffff';
       ctx.fillRect(0, 0, width, height);
       ctx.drawImage(img, 0, 0, width, height);

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Calculator, Layers, Search } from 'lucide-react';
+import { Calculator, Eye, EyeOff, Layers, Paintbrush, Search } from 'lucide-react';
 import { BRACING_LOCATION_LABELS } from '../../engine/presets';
 import type { BomCategory, EstimationResult, ProjectInputs } from '../../types/peb';
 import { formatMoney } from '../../utils/format';
@@ -21,6 +21,7 @@ const CAT_LABELS: Record<'all' | BomCategory, string> = {
 export function BomTableView({ inputs, res }: Props) {
   const [filterCat, setFilterCat] = useState<'all' | BomCategory>('all');
   const [query, setQuery] = useState('');
+  const [onlyBomTable, setOnlyBomTable] = useState(false);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -53,9 +54,18 @@ export function BomTableView({ inputs, res }: Props) {
               {inputs.projectCode} — Structural Steel Summary ({inputs.designCode})
             </h3>
           </div>
-          <span className="text-xs font-mono text-slate-400">
-            Plan: {res.planAreaSqm} m² · Paint Area: {res.paintSurfaceAreaSqm} m²
-          </span>
+          <div className="flex items-center gap-2.5">
+            <span className="text-xs font-mono text-slate-400">
+              Plan: {res.planAreaSqm} m² · Paint Area: {res.paintSurfaceAreaSqm} m²
+            </span>
+            <button
+              onClick={() => setOnlyBomTable((v) => !v)}
+              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-md bg-slate-800 hover:bg-slate-700 text-sky-300 border border-slate-700"
+            >
+              {onlyBomTable ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+              {onlyBomTable ? 'Show All Details' : 'Only BOM Table'}
+            </button>
+          </div>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-xs sm:text-sm">
@@ -121,7 +131,45 @@ export function BomTableView({ inputs, res }: Props) {
         </div>
       </div>
 
+      {/* PAINTING SURFACE AREA CALCULATION BREAKDOWN */}
+      {!onlyBomTable && (
+        <div className="bg-slate-900/90 border border-sky-500/30 rounded-xl overflow-hidden">
+          <div className="px-4 py-3 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 bg-sky-950/20">
+            <div className="flex items-center gap-2">
+              <Paintbrush className="w-4 h-4 text-sky-400" />
+              <h3 className="text-sm font-semibold text-sky-200">
+                Painting Surface Area Calculation ({inputs.paintAreaMode === 'manual' ? 'Manual Override' : 'Auto Formula'})
+              </h3>
+            </div>
+            <span className="text-xs font-mono font-bold text-emerald-300">
+              Total Paint Area: {res.paintSurfaceAreaSqm.toLocaleString('en-IN')} m²
+            </span>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead className="bg-slate-950/60 text-[11px] uppercase text-slate-400">
+                <tr>
+                  <th className="text-left px-4 py-2">Member Group</th>
+                  <th className="text-left px-4 py-2">Calculation Basis</th>
+                  <th className="text-right px-4 py-2">Surface Area (m²)</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800/70">
+                {res.paintBreakdown.map((pb) => (
+                  <tr key={pb.memberGroup} className="hover:bg-slate-800/40">
+                    <td className="px-4 py-2 text-slate-200">{pb.memberGroup}</td>
+                    <td className="px-4 py-2 font-mono text-slate-400">{pb.formulaNote}</td>
+                    <td className="px-4 py-2 text-right font-mono text-sky-300">{pb.areaSqm.toFixed(1)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
       {/* FLANGE BRACING (RAKER ANGLE) ENGINEERING CALCULATION */}
+      {!onlyBomTable && (
       <div className="bg-slate-900/90 border border-purple-500/30 rounded-xl overflow-hidden">
         <div className="px-4 py-3 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 bg-purple-950/20">
           <div className="flex items-center gap-2">
@@ -175,8 +223,10 @@ export function BomTableView({ inputs, res }: Props) {
           </div>
         </div>
       </div>
+      )}
 
       {/* X-BRACING & MONITOR / CANOPY SCHEDULE */}
+      {!onlyBomTable && (
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div className="bg-slate-900/90 border border-slate-800 rounded-xl overflow-hidden">
           <div className="px-4 py-2.5 border-b border-slate-800 flex items-center justify-between">
@@ -224,6 +274,7 @@ export function BomTableView({ inputs, res }: Props) {
           </div>
         </div>
       </div>
+      )}
 
       {/* Bolts & Anchor Rods */}
       <div className="bg-slate-900/90 border border-slate-800 rounded-xl overflow-hidden">

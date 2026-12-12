@@ -83,6 +83,7 @@ export async function downloadExcelReport(inputs: ProjectInputs, res: Estimation
 
   const sections: Array<EstimationResult['costLines'][number]['section']> = [
     'STRUCTURAL STEEL',
+    'FABRICATION, LABOUR & ACCESSORIES',
     'SURFACE PAINTING & COATING',
     'DECKING & FLOOR SLAB',
     'ROOF, WALL SHEETING & SHUTTERS',
@@ -259,6 +260,17 @@ export async function downloadExcelReport(inputs: ProjectInputs, res: Estimation
   for (const b of res.bomItems) {
     wsBom.addRow([b.mark, b.item, b.specification, b.qty, b.lengthEachM, b.kgEach, b.totalKg]);
   }
+
+  wsBom.addRow([]);
+  const ptHdr = wsBom.addRow(['Painting Surface Area Breakdown', 'Calculation Basis', 'Surface Area (m²)']);
+  ptHdr.eachCell((c) => {
+    c.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+    c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0369A1' } };
+  });
+  for (const pb of res.paintBreakdown) {
+    wsBom.addRow([pb.memberGroup, pb.formulaNote, pb.areaSqm]);
+  }
+  wsBom.addRow(['TOTAL PAINT SURFACE AREA', inputs.paintAreaMode === 'manual' ? 'Manual Override' : 'Auto Formula', res.paintSurfaceAreaSqm]).font = { bold: true };
 
   // =========================================================================
   // SHEET 3: BOLTS & SHUTTERS SCHEDULE

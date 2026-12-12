@@ -87,8 +87,19 @@ export async function downloadPdfQuotation(
 
   const summaryBody: Array<Array<string>> = [
     ['1', 'Structural Steel Works (Frames, Purlins, Girts, Bracing, Base Plates & Bolts)', money(res.steelSubtotal)],
-    ['2', `Surface Preparation & Painting (${res.paintSurfaceAreaSqm} m2)`, money(res.paintSubtotal)],
   ];
+  if (res.fabricationSubtotal > 0) {
+    summaryBody.push([
+      String(summaryBody.length + 1),
+      'Fabrication Charges, Erection Labour & Custom Accessories',
+      money(res.fabricationSubtotal),
+    ]);
+  }
+  summaryBody.push([
+    String(summaryBody.length + 1),
+    `Surface Preparation & Painting (${res.paintSurfaceAreaSqm} m2)`,
+    money(res.paintSubtotal),
+  ]);
   if (res.deckingSubtotal > 0) {
     summaryBody.push([
       String(summaryBody.length + 1),
@@ -194,6 +205,7 @@ export async function downloadPdfQuotation(
   const boqRows: Array<Array<string>> = [];
   const sections: Array<EstimationResult['costLines'][number]['section']> = [
     'STRUCTURAL STEEL',
+    'FABRICATION, LABOUR & ACCESSORIES',
     'SURFACE PAINTING & COATING',
     'DECKING & FLOOR SLAB',
     'ROOF, WALL SHEETING & SHUTTERS',
@@ -263,24 +275,19 @@ export async function downloadPdfQuotation(
   });
 
   // =========================================================================
-  // PAGES 3..8: LANDSCAPE AUTOCAD DRAWING PACKAGE (WITH BOTTOM-RIGHT LOGO)
+  // PAGES 3..9: HD LANDSCAPE AUTOCAD DRAWING PACKAGE (3800x2605 ULTRA-CRISP)
   // =========================================================================
-  const cadSheets: CadSheetType[] = [
-    'gad',
-    'base_plate_plan',
-    'cross_section',
-    'bracing_plan',
-    'purlin_plan',
-    'side_elevation',
-    'connections',
-  ];
+  const isDeckNoRoof = inputs.buildingType === 'decking' && !inputs.includeRoofCladding;
+  const cadSheets: CadSheetType[] = isDeckNoRoof
+    ? ['gad', 'base_plate_plan', 'cross_section', 'bracing_plan', 'side_elevation', 'connections']
+    : ['gad', 'base_plate_plan', 'cross_section', 'bracing_plan', 'purlin_plan', 'side_elevation', 'connections'];
   for (const sheetType of cadSheets) {
     doc.addPage('a4', 'landscape');
     const landW = doc.internal.pageSize.getWidth();
     const landH = doc.internal.pageSize.getHeight();
     const sheetSvg = renderCadSvg(sheetType, inputs, res, 'print', false, logoPng?.dataUrl);
-    const sheetPng = await svgToPngDataUrl(sheetSvg, 2100, 1440);
-    doc.addImage(sheetPng, 'PNG', 6, 6, landW - 12, landH - 12);
+    const sheetPng = await svgToPngDataUrl(sheetSvg, 3800, 2605);
+    doc.addImage(sheetPng, 'PNG', 5, 5, landW - 10, landH - 10, undefined, 'FAST');
   }
 
   // =========================================================================
@@ -366,6 +373,20 @@ export async function downloadPdfQuotation(
 
   autoTable(doc, {
     startY: afterFbY,
+    head: [['Painting Surface Area Group', 'Calculation Basis', 'Area (m2)']],
+    body: [
+      ...res.paintBreakdown.map((pb) => [pb.memberGroup, pb.formulaNote, pb.areaSqm.toFixed(1)]),
+      ['TOTAL PAINTING SURFACE AREA', inputs.paintAreaMode === 'manual' ? 'Manual override' : 'Auto formula', res.paintSurfaceAreaSqm.toFixed(1)],
+    ],
+    theme: 'grid',
+    headStyles: { fillColor: [3, 105, 161], textColor: 255, fontSize: 8 },
+    bodyStyles: { fontSize: 7.5 },
+  });
+
+  const afterPaintY = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 7;
+
+  autoTable(doc, {
+    startY: afterPaintY,
     head: [['Mark', 'Member / Component', 'Specification', 'Qty', 'Len (m)', 'kg/ea', 'Total kg']],
     body: res.bomItems.map((b) => [
       b.mark,

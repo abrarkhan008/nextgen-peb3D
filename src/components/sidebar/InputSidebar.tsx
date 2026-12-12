@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Building2,
   ChevronDown,
@@ -10,6 +10,7 @@ import {
   ImagePlus,
   IndianRupee,
   Layers,
+  Minus,
   Paintbrush,
   Plus,
   Ruler,
@@ -34,6 +35,7 @@ import {
   SHEET_COLOR_SWATCHES,
   SHUTTER_TYPE_LABELS,
   STEEL_COLOR_SWATCHES,
+  WIND_COLUMN_SECTIONS,
   createDefaultBracings,
 } from '../../engine/presets';
 import type {
@@ -44,16 +46,23 @@ import type {
   BuildingType,
   ConnectionPlateSpec,
   CurrencyCode,
+  CustomCostItem,
   DadoWallSides,
   DesignCode,
   EstimationResult,
+  KneeJointType,
   PaintSystem,
   PebFrameType,
   ProjectInputs,
   ShutterItem,
   ShutterType,
   ShutterWall,
+  SkylightAlignment,
+  SkylightSide,
+  StaircaseConfig,
+  StaircasePosition,
   TurboVentPlacement,
+  TurboVentPositionItem,
   UnitRates,
 } from '../../types/peb';
 
@@ -94,24 +103,47 @@ export function InputSidebar({ inputs, res, logoUrl, onChange, onUploadLogo, onR
   };
 
   const handleBuildingType = (bt: BuildingType) => {
+    const isPeb = bt === 'peb';
+    const isMs = bt === 'multistorey';
+    const isDeck = bt === 'decking';
+    const restoredFrame: PebFrameType =
+      isPeb && (inputs.frameType === 'mezzanine' || inputs.frameType === 'multilevel_mezzanine')
+        ? 'clear_span'
+        : isMs
+        ? 'multi_span_2'
+        : isDeck
+        ? 'mezzanine'
+        : inputs.frameType;
+
     const next: ProjectInputs = {
       ...inputs,
       buildingType: bt,
-      includeDecking: bt === 'multistorey' || bt === 'decking' ? true : inputs.includeDecking,
-      floorCount: bt === 'multistorey' ? Math.max(3, inputs.floorCount > 1 ? inputs.floorCount : 3) : 1,
-      deckingWidth: bt === 'multistorey' || bt === 'decking' ? inputs.width : inputs.deckingWidth,
-      deckingLength: bt === 'multistorey' || bt === 'decking' ? inputs.length : inputs.deckingLength,
+      frameType: restoredFrame,
+      includeDecking: isMs || isDeck,
+      floorCount: isMs ? Math.max(3, inputs.floorCount > 1 ? inputs.floorCount : 3) : 1,
+      mezzanineLevels: isDeck ? Math.max(2, inputs.mezzanineLevels || 3) : isPeb ? 1 : inputs.mezzanineLevels,
+      deckingWidth: isMs || isDeck ? inputs.width : inputs.deckingWidth,
+      deckingLength: isMs || isDeck ? inputs.length : inputs.deckingLength,
+      includeRoofCladding: isDeck ? false : true,
+      includeWallCladding: isDeck ? false : inputs.buildingType === 'decking' ? true : inputs.includeWallCladding,
+      includeWallGirts: isDeck ? false : true,
+      includeGableGirts: isDeck ? false : true,
+      includeWindColumns: isPeb ? inputs.width >= 12 : false,
+      includeSkylights: isDeck ? false : inputs.includeSkylights,
+      includeStaircase: isDeck || isMs,
       eaveHeight:
-        bt === 'multistorey' && inputs.eaveHeight > 5
+        isMs && inputs.eaveHeight > 5
           ? 3.8
-          : bt !== 'multistorey' && inputs.eaveHeight < 5
+          : isDeck && inputs.eaveHeight < 8
+          ? 10.5
+          : isPeb && inputs.eaveHeight < 5
           ? 6.8
           : inputs.eaveHeight,
     };
     onChange({ ...next, ...autoSizeMembers(next) });
-    if (bt === 'decking') {
+    if (isDeck) {
       setOpenSec('decking');
-    } else if (bt === 'multistorey') {
+    } else {
       setOpenSec('geometry');
     }
   };
@@ -121,7 +153,7 @@ export function InputSidebar({ inputs, res, logoUrl, onChange, onUploadLogo, onR
     const next: ProjectInputs = {
       ...inputs,
       frameType: ft,
-      includeDecking: isMez ? true : inputs.includeDecking,
+      includeDecking: inputs.buildingType !== 'peb' ? true : isMez,
       mezzanineLevels: ft === 'multilevel_mezzanine' ? Math.max(2, inputs.mezzanineLevels || 3) : 1,
       eaveHeight: ft === 'multilevel_mezzanine' && inputs.eaveHeight < 8 ? 9.5 : inputs.eaveHeight,
     };
@@ -555,12 +587,12 @@ export function InputSidebar({ inputs, res, logoUrl, onChange, onUploadLogo, onR
                     <NumInput label="Decking Width (m)" value={inputs.deckingWidth} step={0.5} min={3} max={inputs.width} onChange={(v) => update('deckingWidth', v)} />
                     <NumInput label="Decking Length (m)" value={inputs.deckingLength} step={0.5} min={3} max={inputs.length} onChange={(v) => update('deckingLength', v)} />
                     <NumInput
-                      label="Deck Levels"
+                      label="No. of Floors / Levels"
                       value={inputs.mezzanineLevels ?? 1}
                       step={1}
                       min={1}
-                      max={5}
-                      onChange={(v) => update('mezzanineLevels', Math.max(1, Math.min(5, Math.round(v))))}
+                      max={8}
+                      onChange={(v) => update('mezzanineLevels', Math.max(1, Math.min(8, Math.round(v))))}
                     />
                     <NumInput
                       label="Deck Elevation (m)"
@@ -587,6 +619,174 @@ export function InputSidebar({ inputs, res, logoUrl, onChange, onUploadLogo, onR
                 <NumInput label="Joist Spacing (m)" value={inputs.deckingJoistSpacingM ?? 2.2} step={0.2} min={1.2} max={4.0} onChange={(v) => update('deckingJoistSpacingM', v)} />
                 <NumInput label="RCC Slab Depth (mm)" value={inputs.slabThicknessMm} step={5} min={90} onChange={(v) => update('slabThicknessMm', v)} />
                 <NumInput label="Live Load (kN/m²)" value={inputs.deckingLiveLoadKpa} step={0.5} min={2} onChange={(v) => update('deckingLiveLoadKpa', v)} />
+              </div>
+
+              {inputs.buildingType === 'decking' && (
+                <label className="flex items-center justify-between text-[11px] text-slate-300 bg-slate-950/70 border border-slate-800 rounded-lg px-2.5 py-1.5 cursor-pointer">
+                  <span>Include PEB Pitched Roof (Optional — Off by default)</span>
+                  <input
+                    type="checkbox"
+                    checked={inputs.includeRoofCladding}
+                    onChange={(e) => update('includeRoofCladding', e.target.checked)}
+                    className="accent-sky-500"
+                  />
+                </label>
+              )}
+
+              {/* STAIRCASE & STEPS MANAGER (Add/Delete Steps + Steel Count) */}
+              <div className="pt-2 border-t border-slate-800 space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(inputs.includeStaircase)}
+                      onChange={(e) => update('includeStaircase', e.target.checked)}
+                      className="accent-amber-500"
+                    />
+                    <span>Steel Staircase &amp; Steps</span>
+                  </label>
+                  {res.staircaseSummary.enabled && (
+                    <span className="text-[10px] font-mono text-amber-200 bg-amber-500/15 border border-amber-500/30 px-1.5 py-0.5 rounded">
+                      {res.staircaseSummary.totalSteps} steps · {res.staircaseSummary.totalSteelKg} kg
+                    </span>
+                  )}
+                </div>
+
+                {inputs.includeStaircase && (
+                  <div className="space-y-2">
+                    {(inputs.staircases ?? []).map((st, idx) => (
+                      <div key={st.id} className="bg-slate-950 border border-slate-800 rounded-lg p-2 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-mono font-bold text-amber-300">{st.label || `ST-${idx + 1}`}</span>
+                          <select
+                            value={st.position}
+                            onChange={(e) => {
+                              const next = (inputs.staircases ?? []).map((s) =>
+                                s.id === st.id ? { ...s, position: e.target.value as StaircasePosition } : s
+                              );
+                              update('staircases', next);
+                            }}
+                            className="flex-1 bg-slate-900 border border-slate-700 rounded px-2 py-1 text-[11px] text-slate-100"
+                          >
+                            <option value="center">Center Core</option>
+                            <option value="left_bay">Left Side Bay</option>
+                            <option value="right_bay">Right Side Bay</option>
+                            <option value="front_left">Front Left</option>
+                            <option value="rear_right">Rear Right</option>
+                          </select>
+                          <select
+                            value={Math.min(inputs.bayCount, st.bayIndex)}
+                            onChange={(e) => {
+                              const next = (inputs.staircases ?? []).map((s) =>
+                                s.id === st.id ? { ...s, bayIndex: Number(e.target.value) } : s
+                              );
+                              update('staircases', next);
+                            }}
+                            className="w-18 bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-[11px] text-slate-100"
+                          >
+                            {Array.from({ length: inputs.bayCount }, (_, i) => i + 1).map((b) => (
+                              <option key={b} value={b}>
+                                Bay {b}
+                              </option>
+                            ))}
+                          </select>
+                          {(inputs.staircases ?? []).length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => update('staircases', (inputs.staircases ?? []).filter((s) => s.id !== st.id))}
+                              className="p-1 text-slate-500 hover:text-rose-400"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+
+                        <div className="grid grid-cols-3 gap-1.5 items-end">
+                          <div>
+                            <label className="text-[10px] text-slate-400 block mb-1">Steps / Floor</label>
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const next = (inputs.staircases ?? []).map((s) =>
+                                    s.id === st.id ? { ...s, stepsPerFloor: Math.max(4, s.stepsPerFloor - 1) } : s
+                                  );
+                                  update('staircases', next);
+                                }}
+                                className="p-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
+                                title="Delete Step"
+                              >
+                                <Minus className="w-3 h-3" />
+                              </button>
+                              <span className="flex-1 text-center font-mono text-xs font-bold text-white">{st.stepsPerFloor}</span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const next = (inputs.staircases ?? []).map((s) =>
+                                    s.id === st.id ? { ...s, stepsPerFloor: Math.min(40, s.stepsPerFloor + 1) } : s
+                                  );
+                                  update('staircases', next);
+                                }}
+                                className="p-1.5 rounded bg-amber-600 hover:bg-amber-500 text-white"
+                                title="Add Step"
+                              >
+                                <Plus className="w-3 h-3" />
+                              </button>
+                            </div>
+                          </div>
+                          <NumInput
+                            label="Width (m)"
+                            value={st.stairWidthM}
+                            step={0.1}
+                            min={0.8}
+                            max={2.5}
+                            onChange={(v) => {
+                              const next = (inputs.staircases ?? []).map((s) =>
+                                s.id === st.id ? { ...s, stairWidthM: v } : s
+                              );
+                              update('staircases', next);
+                            }}
+                          />
+                          <NumInput
+                            label="Tread (mm)"
+                            value={st.stepTreadMm}
+                            step={10}
+                            min={220}
+                            max={350}
+                            onChange={(v) => {
+                              const next = (inputs.staircases ?? []).map((s) =>
+                                s.id === st.id ? { ...s, stepTreadMm: v } : s
+                              );
+                              update('staircases', next);
+                            }}
+                          />
+                        </div>
+                      </div>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const cur = inputs.staircases ?? [];
+                        const newStair: StaircaseConfig = {
+                          id: `stair-${Date.now()}`,
+                          label: `ST-${cur.length + 1}`,
+                          bayIndex: Math.min(inputs.bayCount, cur.length + 1),
+                          position: 'right_bay',
+                          stairWidthM: 1.2,
+                          stepsPerFloor: 18,
+                          stepRiserMm: 175,
+                          stepTreadMm: 275,
+                          includeHandrail: true,
+                        };
+                        update('staircases', [...cur, newStair]);
+                      }}
+                      className="w-full py-1.5 text-[11px] font-semibold rounded-lg bg-amber-600/20 hover:bg-amber-600/30 text-amber-300 border border-amber-500/40 inline-flex items-center justify-center gap-1"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      Add Another Staircase
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -619,23 +819,47 @@ export function InputSidebar({ inputs, res, logoUrl, onChange, onUploadLogo, onR
             </div>
 
             <div className="grid grid-cols-3 gap-2 pt-1 border-t border-slate-800/70">
-              <NumInput label="Raf Web D1" value={inputs.rafWebDepthStartMm} step={25} min={200} onChange={(v) => update('rafWebDepthStartMm', v)} />
-              <NumInput label="Raf Web D2" value={inputs.rafWebDepthEndMm} step={25} min={200} onChange={(v) => update('rafWebDepthEndMm', v)} />
-              <NumInput label="Raf Web Thk" value={inputs.rafWebThkMm} step={1} min={4} onChange={(v) => update('rafWebThkMm', v)} />
+              <NumInput label="R1 Web D1" value={inputs.rafWebDepthStartMm} step={25} min={200} onChange={(v) => update('rafWebDepthStartMm', v)} />
+              <NumInput label="R1 Web D2" value={inputs.rafWebDepthEndMm} step={25} min={200} onChange={(v) => update('rafWebDepthEndMm', v)} />
+              <NumInput label="R1 Web Thk" value={inputs.rafWebThkMm} step={1} min={4} onChange={(v) => update('rafWebThkMm', v)} />
             </div>
             <div className="grid grid-cols-2 gap-2">
-              <NumInput label="Raf Flange W" value={inputs.rafFlangeWidthMm} step={10} min={100} onChange={(v) => update('rafFlangeWidthMm', v)} />
-              <NumInput label="Raf Flange Thk" value={inputs.rafFlangeThkMm} step={1} min={6} onChange={(v) => update('rafFlangeThkMm', v)} />
+              <NumInput label="R1 Flange W" value={inputs.rafFlangeWidthMm} step={10} min={100} onChange={(v) => update('rafFlangeWidthMm', v)} />
+              <NumInput label="R1 Flange Thk" value={inputs.rafFlangeThkMm} step={1} min={6} onChange={(v) => update('rafFlangeThkMm', v)} />
             </div>
 
-            {/* RAFTER DIVIDING & CENTER RAFTER */}
+            {/* RAFTER DIVIDING, R2 (EQUAL/TAPER), CENTER RAFTER & KNEE JOINT */}
             <div className="pt-2 border-t border-slate-800/80 space-y-2">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-sky-300">Rafter Dividing &amp; Center Rafter</span>
+                <span className="text-xs font-semibold text-sky-300">Rafter R1 / R2 / Center &amp; Knee Joint</span>
                 <span className="text-[10px] font-mono text-sky-200 bg-sky-500/15 border border-sky-500/30 px-1.5 py-0.5 rounded">
-                  {res.rafterChain.sequenceLabel}
+                  {res.rafterSlopeLengthM.toFixed(2)}m/side
                 </span>
               </div>
+
+              {/* Knee Joint Mount Type (Side Mount vs Top Mount) */}
+              <div className="grid grid-cols-2 gap-1.5">
+                {(
+                  [
+                    { id: 'side_mount', label: 'Knee: Side Mount' },
+                    { id: 'top_mount', label: 'Knee: Top Mount' },
+                  ] as const
+                ).map((km) => (
+                  <button
+                    key={km.id}
+                    type="button"
+                    onClick={() => update('kneeJointType', km.id as KneeJointType)}
+                    className={`py-1.5 text-[11px] font-semibold rounded-lg border transition ${
+                      (inputs.kneeJointType ?? 'side_mount') === km.id
+                        ? 'bg-sky-600 text-white border-sky-400'
+                        : 'bg-slate-950 text-slate-300 border-slate-700 hover:bg-slate-800'
+                    }`}
+                  >
+                    {km.label}
+                  </button>
+                ))}
+              </div>
+
               <div className="grid grid-cols-3 gap-1.5">
                 <div>
                   <label className="text-[10px] text-slate-400 block mb-1">Parts / Side</label>
@@ -663,10 +887,230 @@ export function InputSidebar({ inputs, res, logoUrl, onChange, onUploadLogo, onR
                   value={inputs.centerRafterSpanM ?? 4.0}
                   step={0.5}
                   min={1.8}
-                  max={Math.max(4, inputs.width * 0.4)}
+                  max={Math.max(4, inputs.width * 0.45)}
                   onChange={(v) => update('centerRafterSpanM', v)}
                 />
               </div>
+
+              {/* Rafter R2 Independent Size (Equal or Taper) */}
+              {(inputs.rafterPartsPerSide ?? 2) >= 2 && (
+                <div className="bg-slate-950/75 border border-sky-500/25 rounded-lg p-2 space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10.5px] font-semibold text-sky-300">Rafter R2 Size (Middle Segment)</span>
+                    <div className="inline-flex rounded bg-slate-900 border border-slate-700 p-0.5">
+                      {(['equal', 'taper'] as const).map((pt) => (
+                        <button
+                          key={pt}
+                          type="button"
+                          onClick={() => update('raf2ProfileType', pt)}
+                          className={`px-2 py-0.5 text-[10px] font-semibold rounded ${
+                            (inputs.raf2ProfileType ?? 'equal') === pt
+                              ? 'bg-sky-600 text-white'
+                              : 'text-slate-400'
+                          }`}
+                        >
+                          {pt === 'equal' ? 'EQUAL' : 'TAPER'}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    <NumInput
+                      label={(inputs.raf2ProfileType ?? 'equal') === 'equal' ? 'R2 Depth (mm)' : 'R2 D1 (mm)'}
+                      value={inputs.raf2WebDepthStartMm ?? 850}
+                      step={25}
+                      min={200}
+                      onChange={(v) => {
+                        if ((inputs.raf2ProfileType ?? 'equal') === 'equal') {
+                          onChange({ ...inputs, raf2WebDepthStartMm: v, raf2WebDepthEndMm: v });
+                        } else {
+                          update('raf2WebDepthStartMm', v);
+                        }
+                      }}
+                    />
+                    <NumInput
+                      label="R2 D2 (mm)"
+                      value={(inputs.raf2ProfileType ?? 'equal') === 'equal' ? (inputs.raf2WebDepthStartMm ?? 850) : (inputs.raf2WebDepthEndMm ?? 700)}
+                      step={25}
+                      min={200}
+                      onChange={(v) => update('raf2WebDepthEndMm', v)}
+                    />
+                    <NumInput
+                      label="R2 Web Thk"
+                      value={inputs.raf2WebThkMm ?? inputs.rafWebThkMm}
+                      step={1}
+                      min={4}
+                      onChange={(v) => update('raf2WebThkMm', v)}
+                    />
+                    <NumInput
+                      label="R2 Flange W"
+                      value={inputs.raf2FlangeWidthMm ?? inputs.rafFlangeWidthMm}
+                      step={10}
+                      min={100}
+                      onChange={(v) => update('raf2FlangeWidthMm', v)}
+                    />
+                    <NumInput
+                      label="R2 Flange Thk"
+                      value={inputs.raf2FlangeThkMm ?? inputs.rafFlangeThkMm}
+                      step={1}
+                      min={6}
+                      onChange={(v) => update('raf2FlangeThkMm', v)}
+                    />
+                    {inputs.includeCenterRafter && (
+                      <NumInput
+                        label="CR Ridge D"
+                        value={inputs.centerRafterWebDepthEndMm ?? 880}
+                        step={25}
+                        min={250}
+                        onChange={(v) => update('centerRafterWebDepthEndMm', v)}
+                      />
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Rafter Segment Lengths (Auto or Editable) */}
+              <div className="bg-slate-950/75 border border-slate-800 rounded-lg p-2 space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10.5px] font-semibold text-slate-200">
+                    Rafter Lengths (Total {res.rafterChain.totalRafterLengthPerSideM.toFixed(2)}m/side)
+                  </span>
+                  <select
+                    value={inputs.rafterLengthMode ?? 'auto'}
+                    onChange={(e) => update('rafterLengthMode', e.target.value as 'auto' | 'manual')}
+                    className="bg-slate-900 border border-slate-700 rounded px-1.5 py-0.5 text-[10px] text-sky-300"
+                  >
+                    <option value="auto">Auto Split</option>
+                    <option value="manual">Edit Lengths</option>
+                  </select>
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  <NumInput
+                    label="R1 Len (m)"
+                    value={
+                      inputs.rafterLengthMode === 'manual' && (inputs.raf1LengthM ?? 0) > 0
+                        ? inputs.raf1LengthM!
+                        : (res.rafterChain.sidePartLengthsM[0] ?? 0)
+                    }
+                    step={0.1}
+                    min={0.5}
+                    onChange={(v) => onChange({ ...inputs, rafterLengthMode: 'manual', raf1LengthM: v })}
+                  />
+                  {(inputs.rafterPartsPerSide ?? 2) >= 2 && (
+                    <NumInput
+                      label="R2 Len (m)"
+                      value={
+                        inputs.rafterLengthMode === 'manual' && (inputs.raf2LengthM ?? 0) > 0
+                          ? inputs.raf2LengthM!
+                          : (res.rafterChain.sidePartLengthsM[1] ?? 0)
+                      }
+                      step={0.1}
+                      min={0.5}
+                      onChange={(v) => onChange({ ...inputs, rafterLengthMode: 'manual', raf2LengthM: v })}
+                    />
+                  )}
+                  {(inputs.rafterPartsPerSide ?? 2) >= 3 && (
+                    <NumInput
+                      label="R3 Len (m)"
+                      value={
+                        inputs.rafterLengthMode === 'manual' && (inputs.raf3LengthM ?? 0) > 0
+                          ? inputs.raf3LengthM!
+                          : (res.rafterChain.sidePartLengthsM[2] ?? 0)
+                      }
+                      step={0.1}
+                      min={0.5}
+                      onChange={(v) => onChange({ ...inputs, rafterLengthMode: 'manual', raf3LengthM: v })}
+                    />
+                  )}
+                  {inputs.includeCenterRafter && (
+                    <div className="bg-slate-900/90 border border-slate-800 rounded px-2 py-1 flex flex-col justify-center">
+                      <span className="text-[9.5px] text-slate-400">CR Len</span>
+                      <span className="text-xs font-mono text-sky-300">{res.rafterChain.centerSlopeLenM.toFixed(2)} m</span>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* GABLE END WIND COLUMNS, FOUNDATION BOLTS & FOOTINGS */}
+            <div className="pt-2 border-t border-slate-800/80 space-y-2">
+              <div className="flex items-center justify-between">
+                <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-cyan-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(inputs.includeWindColumns)}
+                    onChange={(e) => update('includeWindColumns', e.target.checked)}
+                    className="accent-cyan-500 w-3.5 h-3.5"
+                  />
+                  <span>Gable Wind Columns ({res.windColumnSummary.totalCount})</span>
+                </label>
+                {res.windColumnSummary.enabled && (
+                  <span className="text-[10px] font-mono text-cyan-200 bg-cyan-500/15 border border-cyan-500/30 px-1.5 py-0.5 rounded">
+                    {res.windColumnSummary.totalBolts} bolts
+                  </span>
+                )}
+              </div>
+              {inputs.includeWindColumns && (
+                <div className="bg-slate-950/75 border border-cyan-500/25 rounded-lg p-2 space-y-2">
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <NumInput
+                      label="Cols / Gable"
+                      value={inputs.windColumnsPerGable ?? 2}
+                      step={1}
+                      min={1}
+                      max={8}
+                      onChange={(v) => update('windColumnsPerGable', Math.max(1, Math.min(8, Math.round(v))))}
+                    />
+                    <div>
+                      <label className="text-[10px] text-slate-400 block mb-1">Wind Col Section</label>
+                      <select
+                        value={inputs.windColumnSection ?? 'ISMB 250'}
+                        onChange={(e) => update('windColumnSection', e.target.value)}
+                        className="w-full bg-slate-900 border border-slate-700 rounded-lg px-1.5 py-1.5 text-[11px] text-slate-100"
+                      >
+                        {Object.entries(WIND_COLUMN_SECTIONS).map(([k, v]) => (
+                          <option key={k} value={k}>
+                            {v.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    <NumInput
+                      label="Bolts / WC"
+                      value={inputs.windColAnchorBoltsPerCol ?? 4}
+                      step={2}
+                      min={4}
+                      max={12}
+                      onChange={(v) => update('windColAnchorBoltsPerCol', Math.max(4, Math.round(v)))}
+                    />
+                    <div>
+                      <label className="text-[10px] text-slate-400 block mb-1">WC Bolt Ø</label>
+                      <select
+                        value={inputs.windColAnchorBoltDiaMm ?? 20}
+                        onChange={(e) => update('windColAnchorBoltDiaMm', Number(e.target.value) as BoltDiaMm)}
+                        className="w-full bg-slate-900 border border-slate-700 rounded-lg px-1.5 py-1.5 text-[11px] font-mono text-slate-100"
+                      >
+                        {[16, 20, 24].map((d) => (
+                          <option key={d} value={d}>
+                            M{d}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <label className="flex flex-col justify-between bg-slate-900 border border-slate-800 rounded-lg px-2 py-1 cursor-pointer">
+                      <span className="text-[10px] text-slate-300">WC Footings</span>
+                      <input
+                        type="checkbox"
+                        checked={Boolean(inputs.includeWindColFootings ?? true)}
+                        onChange={(e) => update('includeWindColFootings', e.target.checked)}
+                        className="accent-cyan-500 w-3.5 h-3.5 mt-1"
+                      />
+                    </label>
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* CONNECTION PLATES & HSFG BOLTS (Col-R1, R1-R2, R2-Center/Ridge) */}
@@ -753,7 +1197,7 @@ export function InputSidebar({ inputs, res, logoUrl, onChange, onUploadLogo, onR
                 </label>
               </div>
               <div className="flex items-center gap-1">
-                {[4, 6, 8, 10, 12].map((n) => (
+                {[4, 6, 8, 10, 12, 16, 20].map((n) => (
                   <button
                     key={n}
                     onClick={() => update('anchorBoltsPerColumn', n)}
@@ -813,6 +1257,27 @@ export function InputSidebar({ inputs, res, logoUrl, onChange, onUploadLogo, onR
                 <NumInput label="Girt Lines / Wall" value={inputs.girtLinesPerWall} step={1} min={1} onChange={(v) => update('girtLinesPerWall', Math.round(v))} />
               </div>
 
+              <div className="grid grid-cols-2 gap-1.5">
+                <label className="flex items-center justify-between text-[11px] text-slate-200 bg-slate-950/70 px-2.5 py-1.5 rounded-lg border border-slate-800 cursor-pointer">
+                  <span>Side Wall Girts</span>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(inputs.includeWallGirts ?? true)}
+                    onChange={(e) => update('includeWallGirts', e.target.checked)}
+                    className="accent-sky-500"
+                  />
+                </label>
+                <label className="flex items-center justify-between text-[11px] text-slate-200 bg-slate-950/70 px-2.5 py-1.5 rounded-lg border border-slate-800 cursor-pointer">
+                  <span>Gable End Girts</span>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(inputs.includeGableGirts ?? true)}
+                    onChange={(e) => update('includeGableGirts', e.target.checked)}
+                    className="accent-sky-500"
+                  />
+                </label>
+              </div>
+
               <div className="grid grid-cols-2 gap-2 bg-slate-950/60 border border-slate-800 rounded-lg p-2">
                 <label className="flex items-center justify-between text-[11px] text-slate-200 cursor-pointer">
                   <span>Purlin Lapping</span>
@@ -833,32 +1298,67 @@ export function InputSidebar({ inputs, res, logoUrl, onChange, onUploadLogo, onR
                 />
               </div>
 
-              <div className="grid grid-cols-3 gap-1.5">
-                <div className="col-span-2">
-                  <label className="text-[10px] text-slate-400 block mb-1">Purlin &amp; Girt Cleat</label>
-                  <select
-                    value={inputs.purlinCleatSpec ?? 'PL 100X160X6'}
-                    onChange={(e) => update('purlinCleatSpec', e.target.value)}
-                    className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-[11px] text-slate-100"
-                  >
-                    {Object.entries(PURLIN_CLEAT_PROFILES).map(([k, v]) => (
-                      <option key={k} value={k}>
-                        {v.label}
-                      </option>
+              {/* Purlin & Girt Cleat Customization (Preset or Custom mm) */}
+              <div className="bg-slate-950/75 border border-slate-800 rounded-lg p-2 space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10.5px] font-semibold text-slate-200">Purlin &amp; Girt Cleat</span>
+                  <div className="inline-flex rounded bg-slate-900 border border-slate-700 p-0.5">
+                    {(['preset', 'custom'] as const).map((cm) => (
+                      <button
+                        key={cm}
+                        type="button"
+                        onClick={() => update('purlinCleatMode', cm)}
+                        className={`px-2 py-0.5 text-[10px] font-semibold rounded ${
+                          (inputs.purlinCleatMode ?? 'preset') === cm ? 'bg-sky-600 text-white' : 'text-slate-400'
+                        }`}
+                      >
+                        {cm === 'preset' ? 'Preset' : 'Custom mm'}
+                      </button>
                     ))}
-                  </select>
+                  </div>
                 </div>
-                <div>
-                  <label className="text-[10px] text-slate-400 block mb-1">Bolts/Cleat</label>
-                  <select
-                    value={inputs.purlinCleatBoltsEach ?? 2}
-                    onChange={(e) => update('purlinCleatBoltsEach', Number(e.target.value) as 2 | 4)}
-                    className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-[11px] text-slate-100"
-                  >
-                    <option value={2}>2 Bolts</option>
-                    <option value={4}>4 Bolts</option>
-                  </select>
-                </div>
+                {(inputs.purlinCleatMode ?? 'preset') === 'preset' ? (
+                  <div className="grid grid-cols-3 gap-1.5">
+                    <div className="col-span-2">
+                      <select
+                        value={inputs.purlinCleatSpec ?? 'PL 100X160X6'}
+                        onChange={(e) => update('purlinCleatSpec', e.target.value)}
+                        className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-[11px] text-slate-100"
+                      >
+                        {Object.entries(PURLIN_CLEAT_PROFILES).map(([k, v]) => (
+                          <option key={k} value={k}>
+                            {v.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <select
+                      value={inputs.purlinCleatBoltsEach ?? 2}
+                      onChange={(e) => update('purlinCleatBoltsEach', Number(e.target.value) as 2 | 4)}
+                      className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-[11px] text-slate-100"
+                    >
+                      <option value={2}>2 Bolts</option>
+                      <option value={4}>4 Bolts</option>
+                    </select>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-4 gap-1.5">
+                    <NumInput label="W(mm)" value={inputs.customCleatWidthMm ?? 100} step={10} min={60} onChange={(v) => update('customCleatWidthMm', v)} />
+                    <NumInput label="H(mm)" value={inputs.customCleatHeightMm ?? 160} step={10} min={80} onChange={(v) => update('customCleatHeightMm', v)} />
+                    <NumInput label="Thk" value={inputs.customCleatThkMm ?? 6} step={1} min={4} onChange={(v) => update('customCleatThkMm', v)} />
+                    <div>
+                      <label className="text-[10px] text-slate-400 block mb-1">Bolts</label>
+                      <select
+                        value={inputs.purlinCleatBoltsEach ?? 2}
+                        onChange={(e) => update('purlinCleatBoltsEach', Number(e.target.value) as 2 | 4)}
+                        className="w-full bg-slate-900 border border-slate-700 rounded-lg px-1 py-1.5 text-[11px] text-slate-100"
+                      >
+                        <option value={2}>2</option>
+                        <option value={4}>4</option>
+                      </select>
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Sag Rods Controls */}
@@ -913,35 +1413,58 @@ export function InputSidebar({ inputs, res, logoUrl, onChange, onUploadLogo, onR
                 )}
               </div>
 
-              {/* Eave Strut / Tie Beam + Easy Explanation */}
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="text-[11px] text-slate-400">Eave Strut / Tie Beam</label>
+              {/* Eave Strut / Tie Beam (Include / Remove + Intermediate Tie Lines) */}
+              <div className="bg-slate-950/70 border border-slate-800 rounded-lg p-2 space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-sky-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(inputs.includeTieBeams ?? true)}
+                      onChange={(e) => update('includeTieBeams', e.target.checked)}
+                      className="accent-sky-500"
+                    />
+                    <span>Eave Strut / Tie Beams</span>
+                  </label>
                   <button
                     type="button"
                     onClick={() => setShowEaveHelp((v) => !v)}
                     className="inline-flex items-center gap-1 text-[10px] text-sky-400 hover:text-sky-300"
                   >
                     <HelpCircle className="w-3 h-3" />
-                    What is this?
+                    Info
                   </button>
                 </div>
                 {showEaveHelp && (
-                  <div className="mb-1.5 p-2 rounded-lg bg-sky-950/50 border border-sky-500/30 text-[10.5px] text-sky-100 leading-relaxed">
-                    <strong>Eave Strut / Tie Beam:</strong> A horizontal steel C-beam running along the <strong>top corner (eave)</strong> of the side wall from front to back. It connects every main column together along the building length, holds the top edge of wall sheets &amp; bottom edge of roof sheets, and transfers longitudinal wind/bracing force to the X-bracing bays.
+                  <div className="p-2 rounded-lg bg-sky-950/50 border border-sky-500/30 text-[10.5px] text-sky-100 leading-relaxed">
+                    <strong>Eave Strut / Tie Beam:</strong> Longitudinal steel struts at eaves and intermediate roof lines transferring bracing forces. Uncheck to remove tie beams from 3D, 2D &amp; BOM.
                   </div>
                 )}
-                <select
-                  value={inputs.eaveStrutProfile}
-                  onChange={(e) => update('eaveStrutProfile', e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-100"
-                >
-                  {Object.entries(EAVE_STRUT_PROFILES).map(([k, v]) => (
-                    <option key={k} value={k}>
-                      {v.label}
-                    </option>
-                  ))}
-                </select>
+                {(inputs.includeTieBeams ?? true) && (
+                  <div className="grid grid-cols-3 gap-1.5">
+                    <div className="col-span-2">
+                      <label className="text-[10px] text-slate-400 block mb-1">Profile</label>
+                      <select
+                        value={inputs.eaveStrutProfile}
+                        onChange={(e) => update('eaveStrutProfile', e.target.value)}
+                        className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-[11px] text-slate-100"
+                      >
+                        {Object.entries(EAVE_STRUT_PROFILES).map(([k, v]) => (
+                          <option key={k} value={k}>
+                            {v.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <NumInput
+                      label="Roof Tie Lines"
+                      value={inputs.intermediateTieBeamLines ?? 2}
+                      step={1}
+                      min={0}
+                      max={6}
+                      onChange={(v) => update('intermediateTieBeamLines', Math.max(0, Math.min(6, Math.round(v))))}
+                    />
+                  </div>
+                )}
               </div>
             </div>
 
@@ -1052,13 +1575,38 @@ export function InputSidebar({ inputs, res, logoUrl, onChange, onUploadLogo, onR
                   <strong>Flange Bracing (Raker Angle):</strong> Small diagonal steel angles connecting the <strong>inner (bottom) flange</strong> of a deep column or rafter back to a purlin or girt. Without them, wind uplift or heavy roof load can cause the inner flange to buckle sideways/twist! Toggle <strong>Sag/Flange</strong> in the 3D view to see them in purple.
                 </div>
               )}
+              <div className="flex items-center justify-between bg-slate-950/75 border border-slate-800 rounded-lg px-2 py-1.5">
+                <span className="text-[10.5px] text-slate-300">Angle Size Mode</span>
+                <div className="inline-flex rounded bg-slate-900 border border-slate-700 p-0.5">
+                  {(['preset', 'custom'] as const).map((fm) => (
+                    <button
+                      key={fm}
+                      type="button"
+                      onClick={() => update('flangeBraceMode', fm)}
+                      className={`px-2 py-0.5 text-[10px] font-semibold rounded ${
+                        (inputs.flangeBraceMode ?? 'preset') === fm ? 'bg-purple-600 text-white' : 'text-slate-400'
+                      }`}
+                    >
+                      {fm === 'preset' ? 'Preset' : 'Custom ISA'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              {(inputs.flangeBraceMode ?? 'preset') === 'custom' && (
+                <div className="grid grid-cols-3 gap-1.5 bg-slate-950/60 border border-purple-500/30 rounded-lg p-2">
+                  <NumInput label="Leg A (mm)" value={inputs.customFlangeBraceLegAMm ?? 50} step={5} min={25} onChange={(v) => update('customFlangeBraceLegAMm', v)} />
+                  <NumInput label="Leg B (mm)" value={inputs.customFlangeBraceLegBMm ?? 50} step={5} min={25} onChange={(v) => update('customFlangeBraceLegBMm', v)} />
+                  <NumInput label="Thk (mm)" value={inputs.customFlangeBraceThkMm ?? 5} step={1} min={3} onChange={(v) => update('customFlangeBraceThkMm', v)} />
+                </div>
+              )}
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label className="text-[10px] text-slate-400 block mb-1">Angle Profile</label>
                   <select
                     value={inputs.flangeBraceProfile || 'ISA 50X50X5'}
+                    disabled={(inputs.flangeBraceMode ?? 'preset') === 'custom'}
                     onChange={(e) => update('flangeBraceProfile', e.target.value)}
-                    className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-[11px] text-slate-100"
+                    className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-[11px] text-slate-100 disabled:opacity-50"
                   >
                     {Object.entries(FLANGE_BRACE_PROFILES).map(([k, v]) => (
                       <option key={k} value={k}>
@@ -1080,6 +1628,15 @@ export function InputSidebar({ inputs, res, logoUrl, onChange, onUploadLogo, onR
                   </select>
                 </div>
               </div>
+              <label className="flex items-center justify-between text-[11px] text-purple-200 bg-slate-950/70 border border-slate-800 rounded-lg px-2.5 py-1.5 cursor-pointer">
+                <span>End Wall Side: One-Side Only Flange Bracing</span>
+                <input
+                  type="checkbox"
+                  checked={Boolean(inputs.endWallOneSideFlangeBrace ?? true)}
+                  onChange={(e) => update('endWallOneSideFlangeBrace', e.target.checked)}
+                  className="accent-purple-500"
+                />
+              </label>
               <div className="grid grid-cols-3 gap-1.5">
                 <NumInput
                   label="Col Braces/Side"
@@ -1250,39 +1807,27 @@ export function InputSidebar({ inputs, res, logoUrl, onChange, onUploadLogo, onR
                             </select>
                           )}
                         </div>
-                        <div>
-                          <label className="text-[10px] text-slate-400 block">Sill Ht (m)</label>
-                          <input
-                            type="number"
-                            step={0.1}
-                            min={0}
-                            value={sh.sillHeightM ?? (isWinOrLouver ? 1.2 : 0)}
-                            onChange={(e) => updateShutter(sh.id, { sillHeightM: Math.max(0, parseFloat(e.target.value) || 0) })}
-                            className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1.5 text-xs font-mono text-slate-100"
-                          />
-                        </div>
-                        <div>
-                          <label className="text-[10px] text-slate-400 block">Width (m)</label>
-                          <input
-                            type="number"
-                            step={0.1}
-                            min={0.6}
-                            value={sh.widthM}
-                            onChange={(e) => updateShutter(sh.id, { widthM: Math.max(0.5, parseFloat(e.target.value) || 1) })}
-                            className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1.5 text-xs font-mono text-slate-100"
-                          />
-                        </div>
-                        <div>
-                          <label className="text-[10px] text-slate-400 block">Height (m)</label>
-                          <input
-                            type="number"
-                            step={0.1}
-                            min={0.6}
-                            value={sh.heightM}
-                            onChange={(e) => updateShutter(sh.id, { heightM: Math.max(0.5, parseFloat(e.target.value) || 1) })}
-                            className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1.5 text-xs font-mono text-slate-100"
-                          />
-                        </div>
+                        <NumInput
+                          label="Sill Ht (m)"
+                          value={sh.sillHeightM ?? (isWinOrLouver ? 1.2 : 0)}
+                          step={0.1}
+                          min={0}
+                          onChange={(v) => updateShutter(sh.id, { sillHeightM: Math.max(0, v) })}
+                        />
+                        <NumInput
+                          label="Width (m)"
+                          value={sh.widthM}
+                          step={0.1}
+                          min={0.5}
+                          onChange={(v) => updateShutter(sh.id, { widthM: Math.max(0.5, v) })}
+                        />
+                        <NumInput
+                          label="Height (m)"
+                          value={sh.heightM}
+                          step={0.1}
+                          min={0.5}
+                          onChange={(v) => updateShutter(sh.id, { heightM: Math.max(0.5, v) })}
+                        />
                         <div className="flex items-end pb-1">
                           <label className="inline-flex items-center gap-1.5 text-xs text-amber-300 cursor-pointer">
                             <input
@@ -1299,15 +1844,16 @@ export function InputSidebar({ inputs, res, logoUrl, onChange, onUploadLogo, onR
                       {sh.hasCanopy && (
                         <div className="flex items-center justify-end gap-2 pt-1 border-t border-slate-800/70">
                           <span className="text-[10px] text-slate-400">Canopy Projection (m):</span>
-                          <input
-                            type="number"
-                            step={0.1}
-                            min={0.6}
-                            max={3.0}
-                            value={sh.canopyProjectionM ?? 1.2}
-                            onChange={(e) => updateShutter(sh.id, { canopyProjectionM: Math.max(0.6, parseFloat(e.target.value) || 1.2) })}
-                            className="w-16 bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs font-mono text-slate-100"
-                          />
+                          <div className="w-20">
+                            <NumInput
+                              label=""
+                              value={sh.canopyProjectionM ?? 1.2}
+                              step={0.1}
+                              min={0.6}
+                              max={3.0}
+                              onChange={(v) => updateShutter(sh.id, { canopyProjectionM: Math.max(0.6, v) })}
+                            />
+                          </div>
                         </div>
                       )}
                     </div>
@@ -1374,10 +1920,183 @@ export function InputSidebar({ inputs, res, logoUrl, onChange, onUploadLogo, onR
                     <option value="both_slopes">Both Slopes</option>
                   </select>
                 </div>
-                <NumInput label="Skylights (nos)" value={inputs.skylightCount} step={1} min={0} onChange={(v) => update('skylightCount', Math.max(0, Math.round(v)))} />
+                <div>
+                  <label className="text-[11px] text-slate-400 block mb-1">Position Mode</label>
+                  <select
+                    value={inputs.turboVentPositionMode ?? 'auto'}
+                    onChange={(e) => {
+                      const mode = e.target.value as 'auto' | 'custom';
+                      if (mode === 'custom' && (inputs.turboVentCustomPositions?.length ?? 0) === 0) {
+                        onChange({
+                          ...inputs,
+                          turboVentPositionMode: 'custom',
+                          turboVentCustomPositions: res.resolvedTurboVents.length > 0
+                            ? res.resolvedTurboVents
+                            : [{ id: `tv-${Date.now()}`, bayIndex: 1, placement: 'ridge', bayOffsetPct: 50, slopeOffsetPct: 55 }],
+                        });
+                      } else {
+                        update('turboVentPositionMode', mode);
+                      }
+                    }}
+                    className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-teal-300"
+                  >
+                    <option value="auto">Auto Bay Range</option>
+                    <option value="custom">Custom Per-Fan Position</option>
+                  </select>
+                </div>
                 <NumInput label="Start Bay" value={inputs.turboVentStartBay ?? 1} step={1} min={1} max={inputs.bayCount} onChange={(v) => update('turboVentStartBay', Math.max(1, Math.min(inputs.bayCount, Math.round(v))))} />
                 <NumInput label="End Bay" value={inputs.turboVentEndBay ?? inputs.bayCount} step={1} min={1} max={inputs.bayCount} onChange={(v) => update('turboVentEndBay', Math.max(1, Math.min(inputs.bayCount, Math.round(v))))} />
               </div>
+
+              {/* Per-Fan Position Editor */}
+              {inputs.turboVentPositionMode === 'custom' && (
+                <div className="pt-2 border-t border-slate-800 space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10.5px] font-semibold text-teal-200">Turbo Fan Positions (Bay &amp; Slope)</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const cur = inputs.turboVentCustomPositions ?? [];
+                        const item: TurboVentPositionItem = {
+                          id: `tv-${Date.now()}`,
+                          bayIndex: Math.min(inputs.bayCount, cur.length + 1),
+                          placement: 'ridge',
+                          bayOffsetPct: 50,
+                          slopeOffsetPct: 55,
+                        };
+                        onChange({
+                          ...inputs,
+                          turboVentCustomPositions: [...cur, item],
+                          turboVentCount: cur.length + 1,
+                        });
+                      }}
+                      className="px-2 py-0.5 text-[10px] font-semibold rounded bg-teal-600 text-white inline-flex items-center gap-1"
+                    >
+                      <Plus className="w-3 h-3" /> Add Fan Pos
+                    </button>
+                  </div>
+                  <div className="space-y-1 max-h-44 overflow-y-auto pr-1">
+                    {(inputs.turboVentCustomPositions ?? []).map((tv, idx) => (
+                      <div key={tv.id} className="bg-slate-900/90 border border-slate-800 rounded p-1.5 grid grid-cols-12 gap-1 items-center">
+                        <span className="col-span-1 text-[10px] font-mono text-teal-300">#{idx + 1}</span>
+                        <select
+                          value={Math.min(inputs.bayCount, tv.bayIndex)}
+                          onChange={(e) => {
+                            const next = (inputs.turboVentCustomPositions ?? []).map((t) =>
+                              t.id === tv.id ? { ...t, bayIndex: Number(e.target.value) } : t
+                            );
+                            update('turboVentCustomPositions', next);
+                          }}
+                          className="col-span-3 bg-slate-950 border border-slate-700 rounded px-1 py-1 text-[10.5px] text-slate-100"
+                        >
+                          {Array.from({ length: inputs.bayCount }, (_, i) => i + 1).map((b) => (
+                            <option key={b} value={b}>Bay {b}</option>
+                          ))}
+                        </select>
+                        <select
+                          value={tv.placement}
+                          onChange={(e) => {
+                            const next = (inputs.turboVentCustomPositions ?? []).map((t) =>
+                              t.id === tv.id ? { ...t, placement: e.target.value as 'ridge' | 'left_slope' | 'right_slope' } : t
+                            );
+                            update('turboVentCustomPositions', next);
+                          }}
+                          className="col-span-4 bg-slate-950 border border-slate-700 rounded px-1 py-1 text-[10.5px] text-slate-100"
+                        >
+                          <option value="ridge">Ridge</option>
+                          <option value="left_slope">Left Slope</option>
+                          <option value="right_slope">Right Slope</option>
+                        </select>
+                        <div className="col-span-3">
+                          <NumInput
+                            label=""
+                            value={tv.slopeOffsetPct ?? 55}
+                            step={5}
+                            min={15}
+                            max={95}
+                            onChange={(v) => {
+                              const next = (inputs.turboVentCustomPositions ?? []).map((t) =>
+                                t.id === tv.id ? { ...t, slopeOffsetPct: v } : t
+                              );
+                              update('turboVentCustomPositions', next);
+                            }}
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = (inputs.turboVentCustomPositions ?? []).filter((t) => t.id !== tv.id);
+                            onChange({ ...inputs, turboVentCustomPositions: next, turboVentCount: next.length });
+                          }}
+                          className="col-span-1 flex justify-end text-slate-500 hover:text-rose-400"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* POLYCARBONATE SKYLIGHT SHEETS (Remove / Alignment) */}
+            <div className="bg-slate-950/70 border border-sky-500/30 rounded-lg p-2.5 space-y-2">
+              <div className="flex items-center justify-between">
+                <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-sky-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(inputs.includeSkylights ?? true) && inputs.includeRoofCladding}
+                    disabled={!inputs.includeRoofCladding}
+                    onChange={(e) => {
+                      onChange({
+                        ...inputs,
+                        includeSkylights: e.target.checked,
+                        skylightCount: e.target.checked ? Math.max(4, inputs.skylightCount || 8) : 0,
+                      });
+                    }}
+                    className="accent-sky-500 w-3.5 h-3.5"
+                  />
+                  <span>Polycarbonate Skylight Sheets</span>
+                </label>
+                <span className="text-[10px] font-mono text-sky-200">
+                  {inputs.includeRoofCladding && (inputs.includeSkylights ?? true) ? `${inputs.skylightCount} nos` : 'Removed (0)'}
+                </span>
+              </div>
+              {inputs.includeRoofCladding && (inputs.includeSkylights ?? true) && (
+                <div className="grid grid-cols-2 gap-1.5">
+                  <NumInput label="Skylights (nos)" value={inputs.skylightCount} step={1} min={0} onChange={(v) => update('skylightCount', Math.max(0, Math.round(v)))} />
+                  <div>
+                    <label className="text-[10px] text-slate-400 block mb-1">Alignment</label>
+                    <select
+                      value={inputs.skylightAlignment ?? 'staggered'}
+                      onChange={(e) => update('skylightAlignment', e.target.value as SkylightAlignment)}
+                      className="w-full bg-slate-900 border border-slate-700 rounded-lg px-1.5 py-1.5 text-[11px] text-slate-100"
+                    >
+                      <option value="staggered">Staggered Alternating</option>
+                      <option value="bay_center">Bay Center Aligned</option>
+                      <option value="continuous_strip">Continuous Strip</option>
+                      <option value="eave_line">Near Eave Line</option>
+                      <option value="ridge_line">Near Ridge Line</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-[10px] text-slate-400 block mb-1">Slope Side</label>
+                    <select
+                      value={inputs.skylightSide ?? 'both_slopes'}
+                      onChange={(e) => update('skylightSide', e.target.value as SkylightSide)}
+                      className="w-full bg-slate-900 border border-slate-700 rounded-lg px-1.5 py-1.5 text-[11px] text-slate-100"
+                    >
+                      <option value="both_slopes">Both Slopes</option>
+                      <option value="left_slope">Left Slope Only</option>
+                      <option value="right_slope">Right Slope Only</option>
+                    </select>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1">
+                    <NumInput label="W(m)" value={inputs.skylightWidthM ?? 1.1} step={0.1} min={0.6} onChange={(v) => update('skylightWidthM', v)} />
+                    <NumInput label="L(m)" value={inputs.skylightLengthM ?? 2.4} step={0.2} min={1.0} onChange={(v) => update('skylightLengthM', v)} />
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* OPTIONAL PEB ROOF MONITOR */}
@@ -1475,6 +2194,40 @@ export function InputSidebar({ inputs, res, logoUrl, onChange, onUploadLogo, onR
                 <NumInput label="DFT (µm)" value={inputs.paintDftMicrons ?? 100} step={10} min={40} onChange={(v) => update('paintDftMicrons', v)} />
                 <NumInput label="Coats" value={inputs.paintCoats ?? 2} step={1} min={1} max={5} onChange={(v) => update('paintCoats', Math.round(v))} />
                 <NumInput label="Rate / m²" value={inputs.rates.paintPerSqm} step={5} min={0} onChange={(v) => updateRate('paintPerSqm', v)} />
+              </div>
+
+              {/* Paint Surface Area Calculation & Override */}
+              <div className="bg-slate-950/75 border border-sky-500/25 rounded-lg p-2 space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10.5px] font-semibold text-sky-300">Paint Surface Area: {res.paintSurfaceAreaSqm} m²</span>
+                  <select
+                    value={inputs.paintAreaMode ?? 'auto'}
+                    onChange={(e) => update('paintAreaMode', e.target.value as 'auto' | 'manual')}
+                    className="bg-slate-900 border border-slate-700 rounded px-1.5 py-0.5 text-[10px] text-sky-300"
+                  >
+                    <option value="auto">Auto Formula</option>
+                    <option value="manual">Edit Area (m²)</option>
+                  </select>
+                </div>
+                {inputs.paintAreaMode === 'manual' ? (
+                  <NumInput
+                    label="Custom Paint Area (m²)"
+                    value={inputs.manualPaintAreaSqm && inputs.manualPaintAreaSqm > 0 ? inputs.manualPaintAreaSqm : res.paintSurfaceAreaSqm}
+                    step={10}
+                    min={10}
+                    onChange={(v) => update('manualPaintAreaSqm', v)}
+                  />
+                ) : (
+                  <label className="flex items-center justify-between text-[10.5px] text-slate-300 cursor-pointer">
+                    <span>Include Secondary Steel (Purlin/Girt) in Paint</span>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(inputs.includeSecondaryInPaint ?? true)}
+                      onChange={(e) => update('includeSecondaryInPaint', e.target.checked)}
+                      className="accent-sky-500"
+                    />
+                  </label>
+                )}
               </div>
 
               <div>
@@ -1624,6 +2377,139 @@ export function InputSidebar({ inputs, res, logoUrl, onChange, onUploadLogo, onR
               <NumInput label="Secondary Wastage %" value={Math.max(5, inputs.wastageSecondaryPct)} step={0.5} min={5} onChange={(v) => update('wastageSecondaryPct', Math.max(5, v))} />
             </div>
           </div>
+
+          {/* Fabrication Charges Option */}
+          <div className="mb-2.5 bg-sky-950/30 border border-sky-500/30 rounded-lg p-2 space-y-1.5">
+            <label className="flex items-center justify-between text-[11px] font-semibold text-sky-300 cursor-pointer">
+              <span>Add Separate Fabrication Charges</span>
+              <input
+                type="checkbox"
+                checked={Boolean(inputs.includeFabricationCharges)}
+                onChange={(e) => update('includeFabricationCharges', e.target.checked)}
+                className="accent-sky-500"
+              />
+            </label>
+            {inputs.includeFabricationCharges && (
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="text-[10px] text-slate-400 block mb-1">Charge Type</label>
+                  <select
+                    value={inputs.fabricationChargeMode ?? 'per_kg'}
+                    onChange={(e) => update('fabricationChargeMode', e.target.value as 'per_kg' | 'lumpsum')}
+                    className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-[11px] text-slate-100"
+                  >
+                    <option value="per_kg">Per kg Rate</option>
+                    <option value="lumpsum">Lumpsum</option>
+                  </select>
+                </div>
+                {(inputs.fabricationChargeMode ?? 'per_kg') === 'per_kg' ? (
+                  <NumInput
+                    label="Fab. Rate / kg"
+                    value={inputs.fabricationRatePerKg ?? 18}
+                    step={1}
+                    min={0}
+                    onChange={(v) => update('fabricationRatePerKg', v)}
+                  />
+                ) : (
+                  <NumInput
+                    label="Fab. Lumpsum"
+                    value={inputs.fabricationLumpsum ?? 0}
+                    step={5000}
+                    min={0}
+                    onChange={(v) => update('fabricationLumpsum', v)}
+                  />
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Custom Labour / Accessories / Extra Charges */}
+          <div className="mb-2.5 bg-slate-950/80 border border-slate-800 rounded-lg p-2 space-y-1.5">
+            <div className="flex items-center justify-between">
+              <span className="text-[10.5px] font-semibold text-amber-300">Labour &amp; Custom Accessories ({(inputs.customCostItems ?? []).length})</span>
+              <button
+                type="button"
+                onClick={() => {
+                  const cur = inputs.customCostItems ?? [];
+                  const item: CustomCostItem = {
+                    id: `ci-${Date.now()}`,
+                    description: 'Erection Labour / Crane / Accessories',
+                    unit: 'LS',
+                    quantity: 1,
+                    rate: 25000,
+                    basis: 'Custom addition',
+                  };
+                  update('customCostItems', [...cur, item]);
+                }}
+                className="px-2 py-0.5 text-[10px] font-semibold rounded bg-amber-600 text-white inline-flex items-center gap-1"
+              >
+                <Plus className="w-3 h-3" /> Add Item
+              </button>
+            </div>
+            {(inputs.customCostItems ?? []).map((ci) => (
+              <div key={ci.id} className="bg-slate-900 border border-slate-800 rounded p-1.5 space-y-1">
+                <div className="flex items-center gap-1">
+                  <input
+                    type="text"
+                    value={ci.description}
+                    onChange={(e) => {
+                      const next = (inputs.customCostItems ?? []).map((x) =>
+                        x.id === ci.id ? { ...x, description: e.target.value } : x
+                      );
+                      update('customCostItems', next);
+                    }}
+                    className="flex-1 bg-slate-950 border border-slate-700 rounded px-2 py-1 text-[11px] text-slate-100"
+                    placeholder="Description (e.g. Labour, Crane, Bolts)"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => update('customCostItems', (inputs.customCostItems ?? []).filter((x) => x.id !== ci.id))}
+                    className="p-1 text-slate-500 hover:text-rose-400"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                <div className="grid grid-cols-3 gap-1">
+                  <input
+                    type="text"
+                    value={ci.unit}
+                    onChange={(e) => {
+                      const next = (inputs.customCostItems ?? []).map((x) =>
+                        x.id === ci.id ? { ...x, unit: e.target.value } : x
+                      );
+                      update('customCostItems', next);
+                    }}
+                    className="bg-slate-950 border border-slate-700 rounded px-2 py-1 text-[10.5px] text-slate-200"
+                    placeholder="Unit"
+                  />
+                  <NumInput
+                    label=""
+                    value={ci.quantity}
+                    step={1}
+                    min={0}
+                    onChange={(v) => {
+                      const next = (inputs.customCostItems ?? []).map((x) =>
+                        x.id === ci.id ? { ...x, quantity: v } : x
+                      );
+                      update('customCostItems', next);
+                    }}
+                  />
+                  <NumInput
+                    label=""
+                    value={ci.rate}
+                    step={100}
+                    min={0}
+                    onChange={(v) => {
+                      const next = (inputs.customCostItems ?? []).map((x) =>
+                        x.id === ci.id ? { ...x, rate: v } : x
+                      );
+                      update('customCostItems', next);
+                    }}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
           <div className="grid grid-cols-2 gap-2">
             <NumInput label="Main Frame / kg" value={inputs.rates.mainFramePerKg} step={1} min={0} onChange={(v) => updateRate('mainFramePerKg', v)} />
             <NumInput label="Purlin & Girt / kg" value={inputs.rates.secondaryPerKg} step={1} min={0} onChange={(v) => updateRate('secondaryPerKg', v)} />
@@ -1735,6 +2621,47 @@ export function InputSidebar({ inputs, res, logoUrl, onChange, onUploadLogo, onR
                 onChange={(v) => update('quotationValidityDays', Math.round(v))}
               />
             </div>
+
+            {/* 2D Single-Side Labels & Editable General Notes */}
+            <label className="flex items-center justify-between text-[11px] text-slate-200 bg-slate-950/70 px-2.5 py-2 rounded-lg border border-slate-800 cursor-pointer">
+              <span>2D CAD Clean Single-Side Labels</span>
+              <input
+                type="checkbox"
+                checked={Boolean(inputs.cadSingleSideLabels ?? true)}
+                onChange={(e) => update('cadSingleSideLabels', e.target.checked)}
+                className="accent-sky-500"
+              />
+            </label>
+
+            <div className="bg-slate-950 border border-slate-800 rounded-lg p-2 space-y-1.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-semibold text-cyan-300">Editable CAD General Notes</span>
+                <button
+                  type="button"
+                  onClick={() => update('customGeneralNotes', undefined)}
+                  className="text-[10px] text-slate-400 hover:text-sky-300 underline"
+                >
+                  Reset Default
+                </button>
+              </div>
+              <textarea
+                rows={5}
+                value={(inputs.customGeneralNotes ?? [
+                  'ALL DIMENSIONS ARE IN MILLIMETER (mm) UNLESS NOTED.',
+                  `ANCHOR BOLTS (${inputs.anchorBoltsPerColumn}-M${inputs.anchorBoltDiaMm ?? 20}) MUST BE SET STRAIGHT WITH MAX 5mm TOLERANCE.`,
+                  'HIGH STRENGTH BOLTS TO BE LUBRICATED & TIGHTENED PER CODE.',
+                  `FABRICATION TOLERANCE PER IS:7215; DESIGN PER ${inputs.designCode}.`,
+                  'SITE LEVEL VERIFICATION & SAFETY LIES WITH CONTRACTOR.',
+                ]).join('\n')}
+                onChange={(e) => {
+                  const lines = e.target.value.split('\n');
+                  update('customGeneralNotes', lines);
+                }}
+                placeholder="One note per line..."
+                className="w-full bg-slate-900 border border-slate-700 rounded p-2 text-[10.5px] font-mono text-slate-200 focus:outline-none focus:border-cyan-500"
+              />
+              <p className="text-[9.5px] text-slate-500">One general note per line — updates all 2D CAD sheets &amp; PDF.</p>
+            </div>
           </div>
         </Accordion>
       </div>
@@ -1792,18 +2719,53 @@ function NumInput({
   max?: number;
   onChange: (val: number) => void;
 }) {
+  const [focused, setFocused] = useState(false);
+  const [draft, setDraft] = useState<string>(String(value));
+
+  useEffect(() => {
+    if (!focused) {
+      setDraft(String(value));
+    }
+  }, [value, focused]);
+
   return (
     <div>
-      <label className="text-[11px] text-slate-400 block mb-1 truncate">{label}</label>
+      {label && <label className="text-[11px] text-slate-400 block mb-1 truncate">{label}</label>}
       <input
         type="number"
-        value={value}
+        inputMode="decimal"
+        value={focused ? draft : String(value)}
         step={step}
         min={min}
         max={max}
+        onFocus={(e) => {
+          setFocused(true);
+          setDraft(String(value));
+          e.currentTarget.select();
+        }}
         onChange={(e) => {
-          const parsed = parseFloat(e.target.value);
-          if (!Number.isNaN(parsed)) onChange(parsed);
+          const raw = e.target.value;
+          setDraft(raw);
+          if (raw.trim() === '' || raw === '-' || raw.endsWith('.')) return;
+          const parsed = parseFloat(raw);
+          if (!Number.isNaN(parsed)) {
+            onChange(parsed);
+          }
+        }}
+        onBlur={() => {
+          setFocused(false);
+          const parsed = parseFloat(draft);
+          if (draft.trim() === '' || Number.isNaN(parsed)) {
+            const fallback = min !== undefined ? Math.max(0, min) : 0;
+            setDraft(String(fallback));
+            onChange(fallback);
+          } else {
+            let clamped = parsed;
+            if (min !== undefined && clamped < min) clamped = min;
+            if (max !== undefined && clamped > max) clamped = max;
+            setDraft(String(clamped));
+            if (clamped !== value) onChange(clamped);
+          }
         }}
         className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-sm sm:text-xs font-mono text-slate-100 focus:outline-none focus:border-sky-500"
       />

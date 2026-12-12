@@ -221,6 +221,21 @@ function renderBasePlatePlanPanel(
         );
       }
     }
+
+    // Wind Column Base Plates & Footings along BOTH Gable Ends (Grid 1 & Grid N+1) across all spans!
+    if (isGable && res.windColumnSummary.enabled && res.windColumnSummary.perGableCount > 0) {
+      const wcCount = res.windColumnSummary.perGableCount;
+      for (let wIdx = 1; wIdx <= wcCount; wIdx++) {
+        const wxM = (wIdx / (wcCount + 1)) * inputs.width;
+        const wcx = sx + (wxM / W) * drawW;
+        if (inputs.includeFoundations && (inputs.includeWindColFootings ?? true)) {
+          els.push(`<rect x="${(wcx - 7).toFixed(1)}" y="${(cy - 6).toFixed(1)}" width="14" height="12" fill="none" stroke="${pal.footing}" stroke-width="0.7" stroke-dasharray="2.5 1.5"/>`);
+        }
+        els.push(`<rect x="${(wcx - 4).toFixed(1)}" y="${(cy - 3).toFixed(1)}" width="8" height="6" fill="${pal.accent}" fill-opacity="0.35" stroke="${pal.accent}" stroke-width="0.9"/>`);
+        const wcTagY = i === 0 ? cy + 8 : cy - 16;
+        els.push(`<text x="${wcx.toFixed(1)}" y="${wcTagY.toFixed(1)}" text-anchor="middle" fill="${pal.accent}" font-size="5.3" font-weight="800" font-family="${CAD_FONT}">WC-${wIdx} (${res.windColumnSummary.boltsPerCol}-M${res.windColumnSummary.boltDiaMm})</text>`);
+      }
+    }
   }
 
   // Underlined Drawing Sub-title
@@ -374,23 +389,22 @@ function renderAnchorBoltTopPanel(
     }
   });
 
-  // Dynamic Schedule Rows from inputs & res
+  // Dynamic Schedule Rows from inputs & res (Main Columns + Wind Columns)
   const mainDia = inputs.anchorBoltDiaMm ?? 20;
   const mainLen = inputs.anchorBoltLengthMm ?? 600;
   const mainLeg = mainDia * 4;
-  const secDia = Math.max(16, mainDia - 4);
-  const secLen = Math.max(500, mainLen - 150);
+  const wcEnabled = res.windColumnSummary.enabled;
+  const secDia = wcEnabled ? res.windColumnSummary.boltDiaMm : Math.max(16, mainDia - 4);
+  const secLen = Math.max(450, mainLen - 150);
   const secLeg = secDia * 4;
 
   const totalCols = res.totalColumns;
-  const gableWindCols = Math.max(2, res.interiorColumnLines * 2);
-  const mainFrameCols = Math.max(4, totalCols - gableWindCols);
-  const mainBoltQty = mainFrameCols * inputs.anchorBoltsPerColumn;
-  const secBoltQty = Math.max(0, totalCols * inputs.anchorBoltsPerColumn - mainBoltQty);
+  const mainBoltQty = totalCols * inputs.anchorBoltsPerColumn;
+  const wcBoltQty = wcEnabled ? res.windColumnSummary.totalBolts : 0;
 
   const rows: Array<string[]> = [
     [
-      `${secBoltQty > 0 ? secBoltQty : Math.round(mainBoltQty * 0.25)} Nos.`,
+      wcEnabled ? `${wcBoltQty} Nos. (WC)` : `${Math.round(mainBoltQty * 0.25)} Nos.`,
       `${secDia}`,
       '150',
       `${secLeg}`,
@@ -399,7 +413,7 @@ function renderAnchorBoltTopPanel(
       '(2) NUT + (1) WASHER + (1) LOCK NUT',
     ],
     [
-      `${secBoltQty > 0 ? mainBoltQty : Math.round(mainBoltQty * 0.75)} Nos.`,
+      `${mainBoltQty} Nos. (MAIN)`,
       `${mainDia}`,
       '150',
       `${mainLeg}`,
@@ -420,7 +434,7 @@ function renderAnchorBoltTopPanel(
   });
 
   els.push(
-    `<text x="${tableX + tableW / 2}" y="${oy + h - 8}" text-anchor="middle" fill="${pal.muted}" font-size="6.8" font-weight="700" font-family="${CAD_FONT}">TOTAL ANCHOR BOLTS: ${totalCols * inputs.anchorBoltsPerColumn} NOS · BASE PLATE: PL ${(inputs.basePlateLengthMm ?? inputs.colWebDepthStartMm + 180)}×${(inputs.basePlateWidthMm ?? inputs.colFlangeWidthMm + 140)}×${inputs.basePlateThkMm}mm (${inputs.anchorBoltsPerColumn}-BOLT PATTERN)</text>`
+    `<text x="${tableX + tableW / 2}" y="${oy + h - 8}" text-anchor="middle" fill="${pal.muted}" font-size="6.8" font-weight="700" font-family="${CAD_FONT}">TOTAL ANCHOR BOLTS: ${mainBoltQty + wcBoltQty} NOS · MAIN: ${inputs.anchorBoltsPerColumn}-M${mainDia}${wcEnabled ? ` · WIND COL: ${res.windColumnSummary.boltsPerCol}-M${secDia} (${res.windColumnSummary.footingCount} WC FOOTINGS)` : ''}</text>`
   );
 
   return els.join('\n');

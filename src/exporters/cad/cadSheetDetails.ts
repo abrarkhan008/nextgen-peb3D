@@ -324,9 +324,13 @@ export function renderPurlinSheetDetailsColumn(
     els.push(cadBoltHole(hx, cly - 18, 2.3, pal));
     els.push(cadBoltHole(hx, cly + 18, 2.3, pal));
   }
-  els.push(cadDimH(clx - 24, clx + 24, cly - 52, '140', pal, { extFromY: cly - 42, fontSize: 5.8 }));
-  els.push(cadDimV(clx - 34, cly - 42, cly + 42, '240', pal, { side: 'left', fontSize: 5.8 }));
-  els.push(`<text x="${clx}" y="${cly + 56}" text-anchor="middle" fill="${pal.ink}" font-size="5.8" font-weight="800" font-family="${CAD_FONT}">CL-1 DETAIL (6mm Thk.)</text>`);
+  const isCustomCleat = inputs.purlinCleatMode === 'custom';
+  const clW = isCustomCleat ? (inputs.customCleatWidthMm ?? 100) : 140;
+  const clH = isCustomCleat ? (inputs.customCleatHeightMm ?? 160) : 240;
+  const clT = isCustomCleat ? (inputs.customCleatThkMm ?? 6) : 6;
+  els.push(cadDimH(clx - 24, clx + 24, cly - 52, `${clW}`, pal, { extFromY: cly - 42, fontSize: 5.8 }));
+  els.push(cadDimV(clx - 34, cly - 42, cly + 42, `${clH}`, pal, { side: 'left', fontSize: 5.8 }));
+  els.push(`<text x="${clx}" y="${cly + 56}" text-anchor="middle" fill="${pal.ink}" font-size="5.8" font-weight="800" font-family="${CAD_FONT}">CL-1 DETAIL (${clT}mm Thk.)</text>`);
   // SECTION A-A (L-clip + Stiffener)
   const sax = r3RightX + r3RightW * 0.74;
   els.push(`<polyline points="${sax - 26},${cly + 36} ${sax},${cly + 36} ${sax},${cly - 36}" fill="none" stroke="${pal.heavy}" stroke-width="2.4"/>`);
@@ -464,72 +468,113 @@ export function renderConnectionsFullSheet(
   const rafTopEndY = ky - 14;
   const rafBotEndY = ky + 56;
 
-  // Tapered Column Web & Heavy Flanges + Cap Plate + Stiffeners
-  els.push(
-    `<polygon points="${kx},${colBotY} ${kx + colOutW},${colBotY} ${epX1},${haunchBotY} ${epX1},${colTopY} ${kx},${colTopY}" fill="${pal.colFill}" fill-opacity="0.24" stroke="${pal.heavy}" stroke-width="1.2"/>`
-  );
-  els.push(`<rect x="${kx}" y="${colTopY}" width="7" height="${colBotY - colTopY}" fill="${pal.heavy}"/>`);
-  els.push(`<polygon points="${kx + colOutW - 7},${colBotY} ${kx + colOutW},${colBotY} ${epX1},${haunchBotY} ${epX1 - 7},${haunchBotY}" fill="${pal.heavy}"/>`);
-  // Column Top Cap Plate
-  els.push(`<rect x="${kx - 4}" y="${colTopY - 7}" width="${colTopW + 11}" height="7" fill="${pal.colFill}" stroke="${pal.heavy}" stroke-width="1.2"/>`);
-  // Diagonal Knee Stiffener + Horizontal Haunch Continuity Stiffener + Web Stiffener
-  els.push(`<line x1="${kx + 7}" y1="${colTopY}" x2="${epX1 - 4}" y2="${haunchBotY}" stroke="${pal.ink}" stroke-width="1.4"/>`);
-  els.push(`<line x1="${kx + 7}" y1="${haunchBotY}" x2="${epX1 - 7}" y2="${haunchBotY}" stroke="${pal.ink}" stroke-width="1.3"/>`);
-  els.push(`<line x1="${kx + 7}" y1="${haunchBotY + 76}" x2="${kx + 80}" y2="${haunchBotY + 76}" stroke="${pal.ink}" stroke-width="1.1"/>`);
+  const kneeType = res.rafterChain.kneeJointType;
+  const isTopMount = kneeType === 'top_mount';
 
-  // Flush Bolted Double End-Plates (Column + Rafter)
-  els.push(`<rect x="${epX1}" y="${colTopY - 7}" width="7" height="${haunchBotY - colTopY + 19}" fill="${pal.colFill}" stroke="${pal.heavy}" stroke-width="1.3"/>`);
-  els.push(`<rect x="${epX2}" y="${colTopY - 7}" width="7" height="${haunchBotY - colTopY + 19}" fill="${pal.rafterFill}" stroke="${pal.heavy}" stroke-width="1.3"/>`);
+  if (isTopMount) {
+    // TOP-MOUNT KNEE JOINT: Rafter sits ON TOP of horizontal Column Cap Plate!
+    const colTopCapY = ky + 96;
+    els.push(
+      `<polygon points="${kx},${colBotY} ${kx + colOutW},${colBotY} ${epX1},${colTopCapY} ${kx},${colTopCapY}" fill="${pal.colFill}" fill-opacity="0.24" stroke="${pal.heavy}" stroke-width="1.2"/>`
+    );
+    els.push(`<rect x="${kx}" y="${colTopCapY}" width="7" height="${colBotY - colTopCapY}" fill="${pal.heavy}"/>`);
+    els.push(`<polygon points="${kx + colOutW - 7},${colBotY} ${kx + colOutW},${colBotY} ${epX1},${colTopCapY} ${epX1 - 7},${colTopCapY}" fill="${pal.heavy}"/>`);
+    // Double Bolted Horizontal Cap & Haunch Seat Plates
+    els.push(`<rect x="${kx - 6}" y="${colTopCapY - 7}" width="${colTopW + 20}" height="7" fill="${pal.colFill}" stroke="${pal.heavy}" stroke-width="1.3"/>`);
+    els.push(`<rect x="${kx - 6}" y="${colTopCapY - 14}" width="${colTopW + 20}" height="7" fill="${pal.rafterFill}" stroke="${pal.heavy}" stroke-width="1.3"/>`);
+    // Column Web & Continuity Stiffeners
+    els.push(`<line x1="${kx + 7}" y1="${colTopCapY + 26}" x2="${kx + 88}" y2="${colTopCapY + 26}" stroke="${pal.ink}" stroke-width="1.2"/>`);
+    els.push(`<line x1="${kx + 7}" y1="${colTopCapY + 96}" x2="${kx + 78}" y2="${colTopCapY + 96}" stroke="${pal.ink}" stroke-width="1.1"/>`);
+    // Top-Mounted Haunched Rafter sitting above cap plate
+    const tmTopStartY = colTopCapY - 104;
+    const tmTopEndY = tmTopStartY - 26;
+    const tmBotEndY = tmTopStartY + 48;
+    const tmHaunchX = kx + 238;
+    els.push(
+      `<polygon points="${kx},${tmTopStartY} ${rafEndX},${tmTopEndY} ${rafEndX},${tmBotEndY} ${tmHaunchX},${colTopCapY - 46} ${epX1 + 10},${colTopCapY - 14} ${kx},${colTopCapY - 14}" fill="${pal.rafterFill}" fill-opacity="0.24" stroke="${pal.heavy}" stroke-width="1.2"/>`
+    );
+    els.push(`<polygon points="${kx},${tmTopStartY} ${rafEndX},${tmTopEndY} ${rafEndX},${tmTopEndY + 7} ${kx},${tmTopStartY + 7}" fill="${pal.heavy}"/>`);
+    els.push(`<polygon points="${kx},${colTopCapY - 21} ${epX1 + 10},${colTopCapY - 21} ${tmHaunchX},${colTopCapY - 53} ${rafEndX},${tmBotEndY - 7} ${rafEndX},${tmBotEndY} ${tmHaunchX},${colTopCapY - 46} ${epX1 + 10},${colTopCapY - 14} ${kx},${colTopCapY - 14}" fill="${pal.heavy}"/>`);
+    // Vertical stiffeners inside top-mount rafter
+    els.push(`<line x1="${kx + 7}" y1="${tmTopStartY}" x2="${kx + 7}" y2="${colTopCapY - 14}" stroke="${pal.ink}" stroke-width="1.3"/>`);
+    els.push(`<line x1="${epX1}" y1="${tmTopStartY - 8}" x2="${epX1}" y2="${colTopCapY - 14}" stroke="${pal.ink}" stroke-width="1.3"/>`);
+    els.push(`<line x1="${tmHaunchX}" y1="${tmTopStartY - 18}" x2="${tmHaunchX}" y2="${colTopCapY - 46}" stroke="${pal.ink}" stroke-width="1.1"/>`);
+    // Vertical HSFG Bolts through horizontal cap plates
+    for (const bx of [kx + 14, kx + 38, kx + 68, kx + 94]) {
+      els.push(`<line x1="${bx}" y1="${colTopCapY - 24}" x2="${bx}" y2="${colTopCapY + 12}" stroke="${pal.heavy}" stroke-width="1.8"/>`);
+      els.push(`<rect x="${bx - 3.5}" y="${colTopCapY - 22}" width="7" height="5" fill="${pal.bracing}" stroke="${pal.heavy}" stroke-width="0.7"/>`);
+      els.push(`<rect x="${bx - 3.5}" y="${colTopCapY + 2}" width="7" height="5" fill="${pal.bracing}" stroke="${pal.heavy}" stroke-width="0.7"/>`);
+    }
+    els.push(
+      cadLeader(epX1, colTopCapY - 10, epX1 + 30, colTopCapY - 46, 22, [
+        `TOP-MOUNT KNEE PLATE CP-1`,
+        `PL ${cp1.plateWidthMm}×${cp1.plateHeightMm}×${cp1.plateThkMm}mm`,
+        `${cp1.boltCount}-M${cp1.boltDiaMm} HSFG Gr ${inputs.boltGrade ?? '8.8'}`,
+      ], pal, { fontSize: 6.1 })
+    );
+    els.push(
+      cadLeader(kx + 46, colTopCapY + 26, kx + 142, colTopCapY + 56, 22, [
+        `COLUMN & RAFTER STIFFENERS`,
+        `${stfThk}mm THK · 6mm FILLET WELD`,
+      ], pal, { fontSize: 6 })
+    );
+  } else {
+    // SIDE-MOUNT KNEE JOINT: Tapered Column Web & Heavy Flanges + Cap Plate + Flush End-Plates
+    els.push(
+      `<polygon points="${kx},${colBotY} ${kx + colOutW},${colBotY} ${epX1},${haunchBotY} ${epX1},${colTopY} ${kx},${colTopY}" fill="${pal.colFill}" fill-opacity="0.24" stroke="${pal.heavy}" stroke-width="1.2"/>`
+    );
+    els.push(`<rect x="${kx}" y="${colTopY}" width="7" height="${colBotY - colTopY}" fill="${pal.heavy}"/>`);
+    els.push(`<polygon points="${kx + colOutW - 7},${colBotY} ${kx + colOutW},${colBotY} ${epX1},${haunchBotY} ${epX1 - 7},${haunchBotY}" fill="${pal.heavy}"/>`);
+    els.push(`<rect x="${kx - 4}" y="${colTopY - 7}" width="${colTopW + 11}" height="7" fill="${pal.colFill}" stroke="${pal.heavy}" stroke-width="1.2"/>`);
+    els.push(`<line x1="${kx + 7}" y1="${colTopY}" x2="${epX1 - 4}" y2="${haunchBotY}" stroke="${pal.ink}" stroke-width="1.4"/>`);
+    els.push(`<line x1="${kx + 7}" y1="${haunchBotY}" x2="${epX1 - 7}" y2="${haunchBotY}" stroke="${pal.ink}" stroke-width="1.3"/>`);
+    els.push(`<line x1="${kx + 7}" y1="${haunchBotY + 76}" x2="${kx + 80}" y2="${haunchBotY + 76}" stroke="${pal.ink}" stroke-width="1.1"/>`);
 
-  // Haunched Rafter R1 (Flush to right face epX3, ZERO gap!)
-  const haunchKneeX = kx + 246;
-  const haunchKneeBotY = ky + 66;
-  els.push(
-    `<polygon points="${epX3},${colTopY} ${rafEndX},${rafTopEndY} ${rafEndX},${rafBotEndY} ${haunchKneeX},${haunchKneeBotY} ${epX3},${haunchBotY}" fill="${pal.rafterFill}" fill-opacity="0.24" stroke="${pal.heavy}" stroke-width="1.2"/>`
-  );
-  // Heavy Rafter Top Flange + Haunch Soffit Flange + Web Stiffeners
-  els.push(`<polygon points="${epX3},${colTopY} ${rafEndX},${rafTopEndY} ${rafEndX},${rafTopEndY + 7} ${epX3},${colTopY + 7}" fill="${pal.heavy}"/>`);
-  els.push(`<polygon points="${epX3},${haunchBotY - 7} ${haunchKneeX},${haunchKneeBotY - 7} ${rafEndX},${rafBotEndY - 7} ${rafEndX},${rafBotEndY} ${haunchKneeX},${haunchKneeBotY} ${epX3},${haunchBotY}" fill="${pal.heavy}"/>`);
-  els.push(`<line x1="${kx + 188}" y1="${colTopY - 1}" x2="${kx + 188}" y2="${ky + 102}" stroke="${pal.ink}" stroke-width="1.1"/>`);
-  els.push(`<line x1="${haunchKneeX}" y1="${ky - 5}" x2="${haunchKneeX}" y2="${haunchKneeBotY - 5}" stroke="${pal.ink}" stroke-width="1.1"/>`);
+    els.push(`<rect x="${epX1}" y="${colTopY - 7}" width="7" height="${haunchBotY - colTopY + 19}" fill="${pal.colFill}" stroke="${pal.heavy}" stroke-width="1.3"/>`);
+    els.push(`<rect x="${epX2}" y="${colTopY - 7}" width="7" height="${haunchBotY - colTopY + 19}" fill="${pal.rafterFill}" stroke="${pal.heavy}" stroke-width="1.3"/>`);
 
-  // Z-Purlin Seated on Top Flange
-  els.push(`<polyline points="${kx + 206},${colTopY - 9} ${kx + 206},${colTopY - 25} ${kx + 220},${colTopY - 25}" fill="none" stroke="${pal.purlin}" stroke-width="2.2"/>`);
+    const haunchKneeX = kx + 246;
+    const haunchKneeBotY = ky + 66;
+    els.push(
+      `<polygon points="${epX3},${colTopY} ${rafEndX},${rafTopEndY} ${rafEndX},${rafBotEndY} ${haunchKneeX},${haunchKneeBotY} ${epX3},${haunchBotY}" fill="${pal.rafterFill}" fill-opacity="0.24" stroke="${pal.heavy}" stroke-width="1.2"/>`
+    );
+    els.push(`<polygon points="${epX3},${colTopY} ${rafEndX},${rafTopEndY} ${rafEndX},${rafTopEndY + 7} ${epX3},${colTopY + 7}" fill="${pal.heavy}"/>`);
+    els.push(`<polygon points="${epX3},${haunchBotY - 7} ${haunchKneeX},${haunchKneeBotY - 7} ${rafEndX},${rafBotEndY - 7} ${rafEndX},${rafBotEndY} ${haunchKneeX},${haunchKneeBotY} ${epX3},${haunchBotY}" fill="${pal.heavy}"/>`);
+    els.push(`<line x1="${kx + 188}" y1="${colTopY - 1}" x2="${kx + 188}" y2="${ky + 102}" stroke="${pal.ink}" stroke-width="1.1"/>`);
+    els.push(`<line x1="${haunchKneeX}" y1="${ky - 5}" x2="${haunchKneeX}" y2="${haunchKneeBotY - 5}" stroke="${pal.ink}" stroke-width="1.1"/>`);
 
-  // Real HSFG Bolts (Shank + Hex Head + Washer + Hex Nut)
-  const boltYsKnee = [colTopY + 10, colTopY + 34, colTopY + 60, colTopY + 86, colTopY + 112, haunchBotY - 8];
-  for (const by of boltYsKnee) {
-    // Bolt shank
-    els.push(`<line x1="${epX1 - 9}" y1="${by}" x2="${epX3 + 12}" y2="${by}" stroke="${pal.heavy}" stroke-width="1.8"/>`);
-    // Hex Head (left)
-    els.push(`<rect x="${epX1 - 7}" y="${by - 3.5}" width="6" height="7" fill="${pal.bracing}" stroke="${pal.heavy}" stroke-width="0.7"/>`);
-    // Washer + Hex Nut (right)
-    els.push(`<rect x="${epX3}" y="${by - 4.5}" width="2.5" height="9" fill="${pal.heavy}"/>`);
-    els.push(`<rect x="${epX3 + 2.5}" y="${by - 3.5}" width="6" height="7" fill="${pal.bracing}" stroke="${pal.heavy}" stroke-width="0.7"/>`);
+    els.push(`<polyline points="${kx + 206},${colTopY - 9} ${kx + 206},${colTopY - 25} ${kx + 220},${colTopY - 25}" fill="none" stroke="${pal.purlin}" stroke-width="2.2"/>`);
+
+    const boltYsKnee = [colTopY + 10, colTopY + 34, colTopY + 60, colTopY + 86, colTopY + 112, haunchBotY - 8];
+    for (const by of boltYsKnee) {
+      els.push(`<line x1="${epX1 - 9}" y1="${by}" x2="${epX3 + 12}" y2="${by}" stroke="${pal.heavy}" stroke-width="1.8"/>`);
+      els.push(`<rect x="${epX1 - 7}" y="${by - 3.5}" width="6" height="7" fill="${pal.bracing}" stroke="${pal.heavy}" stroke-width="0.7"/>`);
+      els.push(`<rect x="${epX3}" y="${by - 4.5}" width="2.5" height="9" fill="${pal.heavy}"/>`);
+      els.push(`<rect x="${epX3 + 2.5}" y="${by - 3.5}" width="6" height="7" fill="${pal.bracing}" stroke="${pal.heavy}" stroke-width="0.7"/>`);
+    }
+
+    els.push(cadDimV(kx - 16, colTopY - 7, haunchBotY + 12, `${cp1.plateHeightMm}`, pal, { extFromX: kx, side: 'left', fontSize: 6.4 }));
+    els.push(cadDimH(kx, epX1, colBotY + 14, `${inputs.colWebDepthEndMm}mm`, pal, { extFromY: colBotY, fontSize: 6.4 }));
+    els.push(cadDimH(epX3, haunchKneeX, haunchBotY + 24, `HAUNCH LENGTH`, pal, { extFromY: haunchBotY, fontSize: 6.1 }));
+    els.push(
+      cadLeader(epX2, colTopY - 7, epX2 + 28, colTopY - 46, 22, [
+        `SIDE-MOUNT KNEE PLATE CP-1`,
+        `PL ${cp1.plateWidthMm}×${cp1.plateHeightMm}×${cp1.plateThkMm}mm`,
+        `${cp1.boltCount}-M${cp1.boltDiaMm} HSFG Gr ${inputs.boltGrade ?? '8.8'}`,
+      ], pal, { fontSize: 6.1 })
+    );
+    els.push(
+      cadLeader(kx + 46, ky + 66, kx + 142, haunchBotY + 58, 22, [
+        `DIAGONAL & HORIZ. STIFFENERS`,
+        `${stfThk}mm THK · 6mm FILLET WELD`,
+      ], pal, { fontSize: 6 })
+    );
+    els.push(
+      cadLeader(kx + 210, colTopY - 24, kx + 258, colTopY - 56, 18, [
+        `ROOF PURLIN ${inputs.purlinProfile}`,
+      ], pal, { fontSize: 5.9 })
+    );
   }
-
-  // Elevation Dimensions & Engineering Callouts
-  els.push(cadDimV(kx - 16, colTopY - 7, haunchBotY + 12, `${cp1.plateHeightMm}`, pal, { extFromX: kx, side: 'left', fontSize: 6.4 }));
-  els.push(cadDimH(kx, epX1, colBotY + 14, `${inputs.colWebDepthEndMm}mm`, pal, { extFromY: colBotY, fontSize: 6.4 }));
-  els.push(cadDimH(epX3, haunchKneeX, haunchBotY + 24, `HAUNCH LENGTH`, pal, { extFromY: haunchBotY, fontSize: 6.1 }));
-  els.push(
-    cadLeader(epX2, colTopY - 7, epX2 + 28, colTopY - 46, 22, [
-      `KNEE END-PLATE CP-1`,
-      `PL ${cp1.plateWidthMm}×${cp1.plateHeightMm}×${cp1.plateThkMm}mm`,
-      `${cp1.boltCount}-M${cp1.boltDiaMm} HSFG Gr ${inputs.boltGrade ?? '8.8'}`,
-    ], pal, { fontSize: 6.1 })
-  );
-  els.push(
-    cadLeader(kx + 46, ky + 66, kx + 142, haunchBotY + 58, 22, [
-      `DIAGONAL & HORIZ. STIFFENERS`,
-      `${stfThk}mm THK · 6mm FILLET WELD`,
-    ], pal, { fontSize: 6 })
-  );
-  els.push(
-    cadLeader(kx + 210, colTopY - 24, kx + 258, colTopY - 56, 18, [
-      `ROOF PURLIN ${inputs.purlinProfile}`,
-    ], pal, { fontSize: 5.9 })
-  );
 
   // Right Side of Panel 1: Front View of CP-1 End-Plate + Spec Box
   els.push(
@@ -566,7 +611,7 @@ export function renderConnectionsFullSheet(
     els.push(cadDimV(px2 + p2w + 9, bYs2[r], bYs2[r + 1], `${pitchCp}`, pal, { side: 'right', fontSize: 5.4 }));
   }
   els.push(cadUnderlinedTitle(px2 + p2w / 2, py2 + p2h + 18, 'DETAIL OF CP-1', pal, 7.6));
-  els.push(cadUnderlinedTitle(ox + halfW / 2, oy + topH - 12, '1. MOMENT KNEE HAUNCH & END-PLATE CONNECTION (CP-1)', pal, 8.8));
+  els.push(cadUnderlinedTitle(ox + halfW / 2, oy + topH - 12, `1. MOMENT KNEE HAUNCH & END-PLATE (${isTopMount ? 'TOP MOUNT' : 'SIDE MOUNT'})`, pal, 8.6));
 
   // ===========================================================================
   // TOP-RIGHT: CONNECTION SCHEDULE TABLE + ENLARGED SP-1 & CP-2 MINI-DETAILS
@@ -584,7 +629,7 @@ export function renderConnectionsFullSheet(
     ['SP-1', 'RAFTER R1 → R2 SPLICE', `${sp1.plateWidthMm}×${sp1.plateHeightMm}×${sp1.plateThkMm}`, `${sp1.boltCount}-M${sp1.boltDiaMm}`, `HSFG ${inputs.boltGrade ?? '8.8'}`, `${stfThk}mm`],
     ['SP-2/CP-2', res.rafterChain.includeCenterRafter ? 'R2 → CENTER RAFTER' : 'RIDGE CROWN', `${sp2.plateWidthMm}×${sp2.plateHeightMm}×${sp2.plateThkMm}`, `${sp2.boltCount}-M${sp2.boltDiaMm}`, `HSFG ${inputs.boltGrade ?? '8.8'}`, `${Math.max(8, stfThk - 2)}mm`],
     ['BP-1', 'MAIN COL BASE PLATE', `${inputs.basePlateLengthMm ?? 550}×${inputs.basePlateWidthMm ?? 320}×${inputs.basePlateThkMm}`, `${inputs.anchorBoltsPerColumn}-M${inputs.anchorBoltDiaMm ?? 20}`, 'F1554 Gr36', `${stfThk}mm`],
-    ['CL-1', 'PURLIN / GIRT CLEAT', `${inputs.purlinCleatSpec ?? 'PL100×160×6'}`, `${inputs.purlinCleatBoltsEach ?? 4}-M12`, 'Gr 8.8', '6mm'],
+    ['CL-1', 'PURLIN / GIRT CLEAT', inputs.purlinCleatMode === 'custom' ? `PL${inputs.customCleatWidthMm ?? 100}×${inputs.customCleatHeightMm ?? 160}×${inputs.customCleatThkMm ?? 6}` : (inputs.purlinCleatSpec ?? 'PL100×160×6'), `${inputs.purlinCleatBoltsEach ?? 4}-M12`, 'Gr 8.8', '6mm'],
   ];
 
   const tbH = rowsData.length * rowH;

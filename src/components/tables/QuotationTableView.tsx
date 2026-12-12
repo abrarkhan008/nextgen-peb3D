@@ -1,4 +1,5 @@
-import { FileSpreadsheet, FileText } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { Expand, Eye, EyeOff, FileSpreadsheet, FileText, X } from 'lucide-react';
 import type { CostEstimateLine, EstimationResult, ProjectInputs } from '../../types/peb';
 import { formatMoney } from '../../utils/format';
 
@@ -8,17 +9,94 @@ interface Props {
   logoUrl: string;
   onDownloadExcel: () => void;
   onDownloadPdf: () => void;
+  hiddenSections?: Set<CostEstimateLine['section']>;
+  onToggleSection?: (sec: CostEstimateLine['section']) => void;
+  onSetStructuralOnly?: (only: boolean) => void;
 }
 
 const SECTIONS: Array<CostEstimateLine['section']> = [
   'STRUCTURAL STEEL',
+  'FABRICATION, LABOUR & ACCESSORIES',
   'SURFACE PAINTING & COATING',
   'DECKING & FLOOR SLAB',
   'ROOF, WALL SHEETING & SHUTTERS',
   'MASONRY DADO WALL & FOUNDATIONS',
 ];
 
-export function QuotationTableView({ inputs, res, logoUrl, onDownloadExcel, onDownloadPdf }: Props) {
+const SHORT_SEC: Record<CostEstimateLine['section'], string> = {
+  'STRUCTURAL STEEL': 'Structural Steel',
+  'FABRICATION, LABOUR & ACCESSORIES': 'Fab / Labour',
+  'SURFACE PAINTING & COATING': 'Painting',
+  'DECKING & FLOOR SLAB': 'Decking',
+  'ROOF, WALL SHEETING & SHUTTERS': 'Sheeting / Doors',
+  'MASONRY DADO WALL & FOUNDATIONS': 'Dado / Civil',
+};
+
+export function QuotationTableView({
+  inputs,
+  res,
+  logoUrl,
+  onDownloadExcel,
+  onDownloadPdf,
+  hiddenSections: propHidden,
+  onToggleSection: propToggle,
+  onSetStructuralOnly: propSetStructOnly,
+}: Props) {
+  const [localHidden, setLocalHidden] = useState<Set<CostEstimateLine['section']>>(() => new Set());
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [previewZoom, setPreviewZoom] = useState(1.15);
+
+  const hiddenSections = propHidden ?? localHidden;
+  const toggleSection =
+    propToggle ??
+    ((sec: CostEstimateLine['section']) => {
+      setLocalHidden((prev) => {
+        const next = new Set(prev);
+        if (next.has(sec)) next.delete(sec);
+        else next.add(sec);
+        return next;
+      });
+    });
+
+  const setStructuralOnly =
+    propSetStructOnly ??
+    ((only: boolean) => {
+      if (only) {
+        setLocalHidden(
+          new Set([
+            'FABRICATION, LABOUR & ACCESSORIES',
+            'SURFACE PAINTING & COATING',
+            'DECKING & FLOOR SLAB',
+            'ROOF, WALL SHEETING & SHUTTERS',
+            'MASONRY DADO WALL & FOUNDATIONS',
+          ])
+        );
+      } else {
+        setLocalHidden(new Set());
+      }
+    });
+
+  const isStructuralOnly = useMemo(
+    () =>
+      !hiddenSections.has('STRUCTURAL STEEL') &&
+      SECTIONS.filter((s) => s !== 'STRUCTURAL STEEL').every((s) => hiddenSections.has(s)),
+    [hiddenSections]
+  );
+
+  const visibleSubtotal = useMemo(
+    () =>
+      res.costLines
+        .filter((c) => !hiddenSections.has(c.section))
+        .reduce((a, b) => a + b.amount, 0),
+    [res.costLines, hiddenSections]
+  );
+  const visibleContingency = Math.round(visibleSubtotal * (inputs.contingencyPct / 100));
+  const visibleGst = Math.round((visibleSubtotal + visibleContingency) * (inputs.gstPct / 100));
+  const visibleGrandTotal = visibleSubtotal + visibleContingency + visibleGst;
+  const areaForRate = Math.max(1, res.builtUpAreaSqm);
+  const visibleCostPerSqm = Math.round(visibleGrandTotal / areaForRate);
+  const visibleCostPerSqft = Math.round(visibleGrandTotal / (areaForRate * 10.7639));
+
   const money = (n: number) => formatMoney(n, inputs.currency);
 
   return (
@@ -51,6 +129,13 @@ export function QuotationTableView({ inputs, res, logoUrl, onDownloadExcel, onDo
 
         <div className="flex flex-wrap items-center gap-2">
           <button
+            onClick={() => setPreviewOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg bg-amber-600/25 hover:bg-amber-600/40 text-amber-300 border border-amber-500/40 transition"
+          >
+            <Expand className="w-4 h-4" />
+            Preview &amp; Zoom
+          </button>
+          <button
             onClick={onDownloadExcel}
             className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white transition"
           >
@@ -62,8 +147,53 @@ export function QuotationTableView({ inputs, res, logoUrl, onDownloadExcel, onDo
             className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg bg-rose-600 hover:bg-rose-500 text-white transition"
           >
             <FileText className="w-4 h-4" />
-            PDF Quote
+            HD PDF Quote
           </button>
+        </div>
+      </div>
+
+      {/* SCOPE FILTER: ONLY STRUCTURAL CALCULATION / HIDE OTHER WORKS */}
+      <div className="bg-slate-900/90 border border-slate-800 rounded-xl p-2.5 sm:p-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            onClick={() => setStructuralOnly(false)}
+            className={`px-2.5 py-1 text-xs font-semibold rounded-md border transition ${
+              !isStructuralOnly && hiddenSections.size === 0
+                ? 'bg-sky-600 text-white border-sky-400'
+                : 'bg-slate-950 text-slate-300 border-slate-700 hover:bg-slate-800'
+            }`}
+          >
+            All Works (Turnkey)
+          </button>
+          <button
+            onClick={() => setStructuralOnly(true)}
+            className={`px-2.5 py-1 text-xs font-semibold rounded-md border transition ${
+              isStructuralOnly
+                ? 'bg-emerald-600 text-white border-emerald-400'
+                : 'bg-slate-950 text-emerald-300 border-emerald-500/40 hover:bg-slate-800'
+            }`}
+          >
+            Structural Steel Only
+          </button>
+        </div>
+        <div className="flex flex-wrap items-center gap-1">
+          {SECTIONS.map((sec) => {
+            const visible = !hiddenSections.has(sec);
+            return (
+              <button
+                key={sec}
+                onClick={() => toggleSection(sec)}
+                className={`inline-flex items-center gap-1 px-2 py-1 text-[11px] rounded border transition ${
+                  visible
+                    ? 'bg-slate-800 border-sky-500/40 text-slate-100'
+                    : 'bg-slate-950 border-slate-800 text-slate-500 line-through'
+                }`}
+              >
+                {visible ? <Eye className="w-3 h-3 text-sky-400" /> : <EyeOff className="w-3 h-3" />}
+                {SHORT_SEC[sec]}
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -84,6 +214,7 @@ export function QuotationTableView({ inputs, res, logoUrl, onDownloadExcel, onDo
             </thead>
             <tbody className="divide-y divide-slate-800/60">
               {SECTIONS.map((sec) => {
+                if (hiddenSections.has(sec)) return null;
                 const items = res.costLines.filter((c) => c.section === sec);
                 if (items.length === 0) return null;
                 const secTotal = items.reduce((a, b) => a + b.amount, 0);
@@ -96,21 +227,21 @@ export function QuotationTableView({ inputs, res, logoUrl, onDownloadExcel, onDo
                 <td colSpan={5} className="px-4 py-2 text-right text-slate-300 font-medium">
                   Subtotal
                 </td>
-                <td className="px-3 py-2 text-right font-mono font-semibold text-slate-100">{money(res.subtotal)}</td>
-                <td className="px-3 py-2 text-xs text-slate-500">All packages</td>
+                <td className="px-3 py-2 text-right font-mono font-semibold text-slate-100">{money(visibleSubtotal)}</td>
+                <td className="px-3 py-2 text-xs text-slate-500">{isStructuralOnly ? 'Structural Only' : 'Selected packages'}</td>
               </tr>
               <tr>
                 <td colSpan={5} className="px-4 py-1.5 text-right text-slate-400 text-xs">
                   Contingency ({inputs.contingencyPct}%)
                 </td>
-                <td className="px-3 py-1.5 text-right font-mono text-slate-300 text-xs">{money(res.contingencyAmount)}</td>
+                <td className="px-3 py-1.5 text-right font-mono text-slate-300 text-xs">{money(visibleContingency)}</td>
                 <td />
               </tr>
               <tr>
                 <td colSpan={5} className="px-4 py-1.5 text-right text-slate-400 text-xs">
                   GST ({inputs.gstPct}%)
                 </td>
-                <td className="px-3 py-1.5 text-right font-mono text-slate-300 text-xs">{money(res.gstAmount)}</td>
+                <td className="px-3 py-1.5 text-right font-mono text-slate-300 text-xs">{money(visibleGst)}</td>
                 <td />
               </tr>
               <tr className="bg-sky-950/50 border-t border-sky-500/40">
@@ -118,16 +249,138 @@ export function QuotationTableView({ inputs, res, logoUrl, onDownloadExcel, onDo
                   GRAND TOTAL (Incl. GST)
                 </td>
                 <td className="px-3 py-3 text-right font-mono font-bold text-emerald-300 text-sm sm:text-base">
-                  {money(res.grandTotal)}
+                  {money(visibleGrandTotal)}
                 </td>
                 <td className="px-3 py-3 text-xs font-mono text-sky-200">
-                  {money(res.costPerSqm)}/m² · {money(res.costPerSqft)}/sft
+                  {money(visibleCostPerSqm)}/m² · {money(visibleCostPerSqft)}/sft
                 </td>
               </tr>
             </tfoot>
           </table>
         </div>
       </div>
+
+      {/* QUOTATION PRINT PREVIEW & ZOOM MODAL */}
+      {previewOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-950/95 backdrop-blur-md flex flex-col">
+          <div className="px-4 py-2.5 bg-slate-900 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 shrink-0">
+            <span className="text-xs font-bold text-sky-300 uppercase tracking-wide">
+              Quotation Print Preview — {inputs.projectCode}
+            </span>
+            <div className="flex items-center gap-1.5">
+              {[0.9, 1.15, 1.45, 1.8].map((z) => (
+                <button
+                  key={z}
+                  onClick={() => setPreviewZoom(z)}
+                  className={`px-2 py-1 text-xs font-mono rounded border ${
+                    Math.abs(previewZoom - z) < 0.08
+                      ? 'bg-amber-600 text-white border-amber-400'
+                      : 'bg-slate-800 text-slate-300 border-slate-700'
+                  }`}
+                >
+                  {Math.round(z * 100)}%
+                </button>
+              ))}
+              <button
+                onClick={onDownloadPdf}
+                className="inline-flex items-center gap-1 px-3 py-1 text-xs font-semibold rounded bg-rose-600 hover:bg-rose-500 text-white"
+              >
+                <FileText className="w-3.5 h-3.5" />
+                Download HD PDF
+              </button>
+              <button
+                onClick={() => setPreviewOpen(false)}
+                className="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-600 text-slate-200"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+          <div className="flex-1 overflow-auto p-4 sm:p-8 bg-slate-900/70">
+            <div
+              className="mx-auto bg-white text-slate-900 rounded-lg shadow-2xl p-6 sm:p-8 origin-top"
+              style={{ width: `${Math.round(previewZoom * 760)}px`, maxWidth: 'none' }}
+            >
+              <div className="flex items-center justify-between border-b-2 border-slate-900 pb-4 mb-4">
+                <div className="flex items-center gap-3">
+                  {logoUrl && <img src={logoUrl} alt={inputs.companyName} className="h-12 w-auto object-contain" />}
+                  <div>
+                    <h2 className="text-xl font-bold text-slate-900">{inputs.companyName.toUpperCase()}</h2>
+                    <p className="text-xs text-slate-600">{inputs.companyTagline} · {inputs.designCode}</p>
+                  </div>
+                </div>
+                <div className="text-right">
+                  <div className="text-sm font-bold text-sky-700">QUOTATION #{inputs.projectCode}</div>
+                  <div className="text-xs text-slate-500">{res.generatedAt} · Valid {inputs.quotationValidityDays} days</div>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-4 bg-slate-50 border border-slate-200 rounded-lg p-3 mb-4 text-xs">
+                <div>
+                  <div className="font-bold text-slate-800 mb-1">PREPARED FOR</div>
+                  <div>Client: {inputs.clientName}</div>
+                  <div>Site: {inputs.clientLocation}</div>
+                  <div>Project: {inputs.projectName}</div>
+                </div>
+                <div>
+                  <div className="font-bold text-slate-800 mb-1">TECHNICAL SUMMARY</div>
+                  <div>Size: {inputs.width}m × {inputs.length}m × {res.totalBuildingHeightM}m ({inputs.bayCount} Bays)</div>
+                  <div>Net Steel: {res.totalSteelTonnes.toFixed(2)} MT · Gross: {res.grossBilledSteelTonnes.toFixed(2)} MT</div>
+                  <div>Paint Area: {res.paintSurfaceAreaSqm} m² · Rafters: {res.rafterChain.sequenceLabel}</div>
+                </div>
+              </div>
+              <table className="w-full text-xs border-collapse border border-slate-300 mb-4">
+                <thead>
+                  <tr className="bg-slate-900 text-white">
+                    <th className="p-2 text-center border border-slate-700">Sl</th>
+                    <th className="p-2 text-left border border-slate-700">Description</th>
+                    <th className="p-2 text-center border border-slate-700">Unit</th>
+                    <th className="p-2 text-right border border-slate-700">Qty</th>
+                    <th className="p-2 text-right border border-slate-700">Rate</th>
+                    <th className="p-2 text-right border border-slate-700">Amount</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {SECTIONS.filter((s) => !hiddenSections.has(s)).map((sec) => {
+                    const items = res.costLines.filter((c) => c.section === sec);
+                    if (items.length === 0) return null;
+                    return (
+                      <>
+                        <tr key={sec} className="bg-sky-50 font-bold text-sky-900">
+                          <td colSpan={6} className="p-1.5 border border-slate-300">{sec}</td>
+                        </tr>
+                        {items.map((item) => (
+                          <tr key={`${sec}-${item.sl}`}>
+                            <td className="p-1.5 text-center border border-slate-300">{item.sl}</td>
+                            <td className="p-1.5 border border-slate-300">{item.description}</td>
+                            <td className="p-1.5 text-center border border-slate-300">{item.unit}</td>
+                            <td className="p-1.5 text-right font-mono border border-slate-300">{item.quantity.toLocaleString('en-IN')}</td>
+                            <td className="p-1.5 text-right font-mono border border-slate-300">{money(item.rate)}</td>
+                            <td className="p-1.5 text-right font-mono font-semibold border border-slate-300">{money(item.amount)}</td>
+                          </tr>
+                        ))}
+                      </>
+                    );
+                  })}
+                </tbody>
+                <tfoot>
+                  <tr className="bg-slate-100 font-semibold">
+                    <td colSpan={5} className="p-2 text-right border border-slate-300">Subtotal</td>
+                    <td className="p-2 text-right font-mono border border-slate-300">{money(visibleSubtotal)}</td>
+                  </tr>
+                  <tr>
+                    <td colSpan={5} className="p-1.5 text-right border border-slate-300">Contingency ({inputs.contingencyPct}%) + GST ({inputs.gstPct}%)</td>
+                    <td className="p-1.5 text-right font-mono border border-slate-300">{money(visibleContingency + visibleGst)}</td>
+                  </tr>
+                  <tr className="bg-emerald-50 font-bold text-sm">
+                    <td colSpan={5} className="p-2 text-right border border-slate-300">GRAND TOTAL (Incl. GST)</td>
+                    <td className="p-2 text-right font-mono text-emerald-800 border border-slate-300">{money(visibleGrandTotal)}</td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

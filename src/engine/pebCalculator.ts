@@ -5,6 +5,7 @@ import {
   PAINT_SYSTEMS,
   PURLIN_CLEAT_PROFILES,
   PURLIN_PROFILES,
+  WIND_COLUMN_SECTIONS,
   normalizeProjectInputs,
 } from './presets';
 import type {
@@ -15,10 +16,14 @@ import type {
   CostEstimateLine,
   EstimationResult,
   FlangeBracingCalculation,
+  PaintBreakdownItem,
   PebFrameType,
   ProjectInputs,
   RafterChainSummary,
   RoofMonitorSummary,
+  StaircaseSummary,
+  TurboVentPositionItem,
+  WindColumnSummary,
 } from '../types/peb';
 
 const STEEL_DENSITY = 7850; // kg/m³
@@ -148,16 +153,27 @@ export function calculateEstimation(rawInputs: ProjectInputs): EstimationResult 
   const baySpacingM = round2(length / bayCount);
   const frameCount = bayCount + 1;
   const eaveHeight = Math.max(2.5, inputs.eaveHeight);
-  const floorCount = inputs.buildingType === 'multistorey' ? Math.max(2, Math.round(inputs.floorCount)) : 1;
+  const isDeckingMode = inputs.buildingType === 'decking';
+  const deckLevelCountInput = isDeckingMode
+    ? Math.max(1, Math.min(8, Math.round(inputs.mezzanineLevels || inputs.floorCount || 1)))
+    : 1;
+  const floorCount =
+    inputs.buildingType === 'multistorey'
+      ? Math.max(2, Math.round(inputs.floorCount))
+      : isDeckingMode
+      ? deckLevelCountInput
+      : 1;
   const totalBuildingHeightM =
     inputs.buildingType === 'multistorey' ? round2(eaveHeight * floorCount) : eaveHeight;
 
+  const hasPitchedRoof = !isDeckingMode || inputs.includeRoofCladding;
+
   const ft = inputs.frameType;
-  const isMono = isMonoSlopeFrame(ft);
-  const isCurve = isCurveRoofFrame(ft);
-  const isMultiGable = ft === 'multi_gable';
-  const isLeanTo = ft === 'lean_to';
-  const isEotCrane = ft === 'eot_crane';
+  const isMono = isMonoSlopeFrame(ft) && hasPitchedRoof && !isDeckingMode;
+  const isCurve = isCurveRoofFrame(ft) && hasPitchedRoof && !isDeckingMode;
+  const isMultiGable = ft === 'multi_gable' && hasPitchedRoof && !isDeckingMode;
+  const isLeanTo = ft === 'lean_to' && hasPitchedRoof && !isDeckingMode;
+  const isEotCrane = ft === 'eot_crane' && !isDeckingMode;
   const isMezFrame = ft === 'mezzanine' || ft === 'multilevel_mezzanine';
 
   const gableCount = isMultiGable ? Math.max(2, Math.min(4, Math.round(inputs.gableCount || 2))) : 1;
@@ -177,7 +193,12 @@ export function calculateEstimation(rawInputs: ProjectInputs): EstimationResult 
   let slopeFactor = 1;
   let rafterSlopeLengthM = 0;
 
-  if (isCurve) {
+  if (!hasPitchedRoof) {
+    riseM = 0;
+    halfSpan = width / 2;
+    slopeFactor = 1;
+    rafterSlopeLengthM = 0;
+  } else if (isCurve) {
     riseM =
       inputs.curveArchRiseM && inputs.curveArchRiseM > 0.3
         ? inputs.curveArchRiseM
@@ -241,12 +262,6 @@ export function calculateEstimation(rawInputs: ProjectInputs): EstimationResult 
 
   const rafDepthAvgM =
     ((inputs.rafWebDepthStartMm + inputs.rafWebDepthEndMm) / 2 - 40 - inputs.rafFlangeThkMm * 2) / 1000;
-  const rafWebKg = round1(
-    Math.max(0.15, rafDepthAvgM) * (inputs.rafWebThkMm / 1000) * rafterSlopeLengthM * STEEL_DENSITY
-  );
-  const rafFlangeKg = round1(
-    (inputs.rafFlangeWidthMm / 1000) * (inputs.rafFlangeThkMm / 1000) * rafterSlopeLengthM * STEEL_DENSITY
-  );
 
   const intColKgPerM = inputs.buildingType === 'multistorey' ? 72.5 : isMezFrame ? 54.0 : 46.2;
   const intColHeight = round2(totalBuildingHeightM + riseM * 0.65);
@@ -254,24 +269,29 @@ export function calculateEstimation(rawInputs: ProjectInputs): EstimationResult 
 
   const colPerimeterM = 2 * colDepthAvgM + 4 * (inputs.colFlangeWidthMm / 1000);
   const rafPerimeterM = 2 * rafDepthAvgM + 4 * (inputs.rafFlangeWidthMm / 1000);
-  const rafSegmentsPerFrame = isMono ? 1 : isMultiGable ? gableCount * 2 : 2;
+  const rafSegmentsPerFrame = !hasPitchedRoof ? 0 : isMono ? 1 : isMultiGable ? gableCount * 2 : 2;
 
-  let mainSteelSurfaceSqm =
-    frameCount * 2 * colPerimeterM * totalBuildingHeightM +
-    frameCount * rafSegmentsPerFrame * rafPerimeterM * rafterSlopeLengthM +
-    frameCount * interiorColumnLines * 1.1 * intColHeight;
+  const mainColsPaintSqm = round1(frameCount * 2 * colPerimeterM * totalBuildingHeightM);
+  const mainRafsPaintSqm = round1(frameCount * rafSegmentsPerFrame * rafPerimeterM * rafterSlopeLengthM);
+  const intColsPaintSqm = round1(frameCount * interiorColumnLines * 1.1 * intColHeight);
+  let mainSteelSurfaceSqm = mainColsPaintSqm + mainRafsPaintSqm + intColsPaintSqm;
 
-  // Rafter dividing parts (e.g. R1 - R2 - Center Rafter - R2 - R1)
+  // Rafter dividing parts (e.g. R1 (Taper) - R2 (Equal/Taper) - Center Rafter (Taper))
   const partsPerSide: 1 | 2 | 3 = inputs.rafterPartsPerSide ?? 2;
-  const canHaveCenterRafter = !isMono && !isMultiGable && !isCurve;
+  const canHaveCenterRafter = hasPitchedRoof && !isMono && !isMultiGable && !isCurve;
   const includeCenterRafter = Boolean(inputs.includeCenterRafter && canHaveCenterRafter);
   const centerRafterSpanM = includeCenterRafter
-    ? round2(Math.min(width * 0.4, Math.max(1.8, inputs.centerRafterSpanM || 4.0)))
+    ? round2(Math.min(width * 0.45, Math.max(1.8, inputs.centerRafterSpanM || 4.0)))
     : 0;
   const centerSlopeHalfLen = includeCenterRafter ? round2((centerRafterSpanM / 2) * slopeFactor) : 0;
-  const sideTotalSlopeLen = Math.max(1.5, round2(rafterSlopeLengthM - centerSlopeHalfLen));
+  const sideTotalSlopeLen = hasPitchedRoof ? Math.max(1.5, round2(rafterSlopeLengthM - centerSlopeHalfLen)) : 0;
+  const isManualRafLen = inputs.rafterLengthMode === 'manual';
   const sidePartLengthsM: number[] = Array.from({ length: partsPerSide }, (_, idx) => {
-    // Slightly tapered distribution or equal split
+    if (!hasPitchedRoof) return 0;
+    if (isManualRafLen) {
+      const manualVal = idx === 0 ? inputs.raf1LengthM : idx === 1 ? inputs.raf2LengthM : inputs.raf3LengthM;
+      if (manualVal && manualVal > 0.3) return round2(manualVal);
+    }
     if (partsPerSide === 1) return sideTotalSlopeLen;
     if (partsPerSide === 2) return idx === 0 ? round2(sideTotalSlopeLen * 0.52) : round2(sideTotalSlopeLen * 0.48);
     return idx === 0
@@ -280,13 +300,18 @@ export function calculateEstimation(rawInputs: ProjectInputs): EstimationResult 
       ? round2(sideTotalSlopeLen * 0.34)
       : round2(sideTotalSlopeLen * 0.30);
   });
+  const totalRafterLengthPerSideM = round2(sidePartLengthsM.reduce((a, b) => a + b, 0) + centerSlopeHalfLen);
   const sideNames = Array.from({ length: partsPerSide }, (_, i) => `R${i + 1}`);
-  const sequenceLabel = isMono
+  const sequenceLabel = !hasPitchedRoof
+    ? 'Flat Deck Frame (No Pitched Roof)'
+    : isMono
     ? sideNames.join(' → ')
     : includeCenterRafter
     ? `${sideNames.join(' → ')} → CR → ${[...sideNames].reverse().join(' → ')}`
     : `${sideNames.join(' → ')} → [Ridge] → ${[...sideNames].reverse().join(' → ')}`;
-  const spliceJointsPerFrame = isMono
+  const spliceJointsPerFrame = !hasPitchedRoof
+    ? 0
+    : isMono
     ? Math.max(0, partsPerSide - 1)
     : isMultiGable
     ? gableCount * (partsPerSide - 1) * 2 + gableCount
@@ -296,9 +321,12 @@ export function calculateEstimation(rawInputs: ProjectInputs): EstimationResult 
     partsPerSide,
     includeCenterRafter,
     centerRafterSpanM,
+    centerSlopeLenM: round2(centerSlopeHalfLen * 2),
     sequenceLabel,
     sidePartLengthsM,
+    totalRafterLengthPerSideM,
     spliceJointsPerFrame,
+    kneeJointType: inputs.kneeJointType ?? 'side_mount',
   };
 
   for (let f = 1; f <= frameCount; f++) {
@@ -351,20 +379,38 @@ export function calculateEstimation(rawInputs: ProjectInputs): EstimationResult 
       });
     }
 
-    // Side Rafter Parts (R1, R2, R3 per slope side)
+    // Side Rafter Parts (R1 Taper, R2 Equal/Taper, R3 per slope side)
+    const r2D1 = inputs.raf2WebDepthStartMm ?? Math.round((inputs.rafWebDepthStartMm + inputs.rafWebDepthEndMm) / 2);
+    const r2D2 =
+      (inputs.raf2ProfileType ?? 'equal') === 'equal'
+        ? r2D1
+        : (inputs.raf2WebDepthEndMm ?? inputs.rafWebDepthEndMm);
+    const r2WebT = inputs.raf2WebThkMm ?? inputs.rafWebThkMm;
+    const r2FlW = inputs.raf2FlangeWidthMm ?? inputs.rafFlangeWidthMm;
+    const r2FlT = inputs.raf2FlangeThkMm ?? inputs.rafFlangeThkMm;
+
     for (let side = 1; side <= rafSegmentsPerFrame; side++) {
       for (let p = 0; p < partsPerSide; p++) {
-        const partLen = sidePartLengthsM[p] ?? round2(rafterSlopeLengthM / partsPerSide);
-        const lenFrac = partLen / Math.max(0.1, rafterSlopeLengthM);
-        const pWebKg = round1(rafWebKg * lenFrac);
-        const pFlangeKg = round1(rafFlangeKg * lenFrac);
+        const partLen = sidePartLengthsM[p] ?? round2(rafterSlopeLengthM / Math.max(1, partsPerSide));
+        if (partLen <= 0) continue;
+        const isR2 = p === 1;
+        const dStart = isR2 ? r2D1 : inputs.rafWebDepthStartMm;
+        const dEnd = isR2 ? r2D2 : inputs.rafWebDepthEndMm;
+        const wThk = isR2 ? r2WebT : inputs.rafWebThkMm;
+        const fW = isR2 ? r2FlW : inputs.rafFlangeWidthMm;
+        const fT = isR2 ? r2FlT : inputs.rafFlangeThkMm;
+
+        const dAvgM = Math.max(0.15, ((dStart + dEnd) / 2 - fT * 2) / 1000);
+        const pWebKg = round1(dAvgM * (wThk / 1000) * partLen * STEEL_DENSITY);
+        const pFlangeKg = round1((fW / 1000) * (fT / 1000) * partLen * STEEL_DENSITY);
         const mark = `F${f}-S${side}-R${p + 1}`;
+        const shapeTag = isR2 ? ((inputs.raf2ProfileType ?? 'equal') === 'equal' ? ' [EQUAL]' : ' [TAPER]') : ' [TAPER]';
         bomItems.push(
           {
             category: 'main_frames',
             mark,
-            item: isCurve ? `Curved rafter part R${p + 1} web` : `Rafter part R${p + 1} web`,
-            specification: `PL ${inputs.rafWebThkMm} · D ${inputs.rafWebDepthStartMm}→${inputs.rafWebDepthEndMm}`,
+            item: isCurve ? `Curved rafter part R${p + 1} web` : `Rafter part R${p + 1}${shapeTag} web`,
+            specification: `PL ${wThk} · D ${dStart}→${dEnd}`,
             qty: 1,
             lengthEachM: partLen,
             kgEach: pWebKg,
@@ -374,7 +420,7 @@ export function calculateEstimation(rawInputs: ProjectInputs): EstimationResult 
             category: 'main_frames',
             mark,
             item: `Rafter part R${p + 1} outer flange`,
-            specification: `PL ${inputs.rafFlangeWidthMm}×${inputs.rafFlangeThkMm}`,
+            specification: `PL ${fW}×${fT}`,
             qty: 1,
             lengthEachM: partLen,
             kgEach: pFlangeKg,
@@ -384,7 +430,7 @@ export function calculateEstimation(rawInputs: ProjectInputs): EstimationResult 
             category: 'main_frames',
             mark,
             item: `Rafter part R${p + 1} inner flange`,
-            specification: `PL ${inputs.rafFlangeWidthMm}×${inputs.rafFlangeThkMm}`,
+            specification: `PL ${fW}×${fT}`,
             qty: 1,
             lengthEachM: partLen,
             kgEach: pFlangeKg,
@@ -396,16 +442,17 @@ export function calculateEstimation(rawInputs: ProjectInputs): EstimationResult 
 
     if (includeCenterRafter) {
       const crTotalSlopeLen = round2(centerSlopeHalfLen * 2);
-      const crFrac = crTotalSlopeLen / Math.max(0.1, rafterSlopeLengthM);
-      const crWebKg = round1(rafWebKg * crFrac);
-      const crFlangeKg = round1(rafFlangeKg * crFrac);
+      const crEndD = inputs.centerRafterWebDepthEndMm ?? Math.max(inputs.rafWebDepthEndMm + 80, r2D2);
+      const crAvgM = Math.max(0.15, ((r2D2 + crEndD) / 2 - inputs.rafFlangeThkMm * 2) / 1000);
+      const crWebKg = round1(crAvgM * (inputs.rafWebThkMm / 1000) * crTotalSlopeLen * STEEL_DENSITY);
+      const crFlangeKg = round1((inputs.rafFlangeWidthMm / 1000) * (inputs.rafFlangeThkMm / 1000) * crTotalSlopeLen * STEEL_DENSITY);
       const crMark = `F${f}-CR`;
       bomItems.push(
         {
           category: 'main_frames',
           mark: crMark,
-          item: 'Center / Crown rafter web (ridge haunch)',
-          specification: `PL ${inputs.rafWebThkMm} · D ${inputs.rafWebDepthEndMm} (${centerRafterSpanM}m span)`,
+          item: 'Center / Crown rafter [TAPER] web (ridge haunch)',
+          specification: `PL ${inputs.rafWebThkMm} · D ${r2D2}→${crEndD} (${centerRafterSpanM}m span)`,
           qty: 1,
           lengthEachM: crTotalSlopeLen,
           kgEach: crWebKg,
@@ -424,6 +471,55 @@ export function calculateEstimation(rawInputs: ProjectInputs): EstimationResult 
       );
     }
   }
+
+  // Gable End Wind Columns (Front & Rear Gables)
+  const wcEnabled = Boolean(inputs.includeWindColumns && hasPitchedRoof && !isDeckingMode);
+  const wcPerGable = wcEnabled ? Math.max(1, Math.min(8, Math.round(inputs.windColumnsPerGable ?? 2))) : 0;
+  const wcTotalCount = wcPerGable * 2;
+  const wcSecKey = inputs.windColumnSection ?? 'ISMB 250';
+  const wcSec = WIND_COLUMN_SECTIONS[wcSecKey] ?? WIND_COLUMN_SECTIONS['ISMB 250'];
+  const wcBoltsPerCol = Math.max(4, Math.round(inputs.windColAnchorBoltsPerCol ?? 4));
+  const wcBoltDia = inputs.windColAnchorBoltDiaMm ?? 20;
+  let wcSteelKg = 0;
+  let wcPaintSqm = 0;
+  if (wcEnabled && wcTotalCount > 0) {
+    let sumWcH = 0;
+    for (let i = 1; i <= wcPerGable; i++) {
+      const xf = (i / (wcPerGable + 1)) * width;
+      const hAtX = isMono
+        ? totalBuildingHeightM + (xf / width) * riseM
+        : totalBuildingHeightM + (1 - Math.abs(xf - width / 2) / (width / 2)) * riseM;
+      sumWcH += hAtX;
+    }
+    const avgWcH = round2(sumWcH / wcPerGable);
+    const wcEachKg = round1(avgWcH * wcSec.kgPerM);
+    wcSteelKg = round1(wcTotalCount * wcEachKg);
+    const wcPerimM = (wcSec.depthMm * 2 + wcSec.widthMm * 4) / 1000;
+    wcPaintSqm = round1(wcTotalCount * avgWcH * wcPerimM);
+    mainSteelSurfaceSqm += wcPaintSqm;
+
+    bomItems.push({
+      category: 'main_frames',
+      mark: 'WC-COL',
+      item: `Gable end wind columns (${wcPerGable} front + ${wcPerGable} rear)`,
+      specification: wcSecKey,
+      qty: wcTotalCount,
+      lengthEachM: avgWcH,
+      kgEach: wcEachKg,
+      totalKg: wcSteelKg,
+    });
+  }
+  const windColumnSummary: WindColumnSummary = {
+    enabled: wcEnabled,
+    perGableCount: wcPerGable,
+    totalCount: wcTotalCount,
+    section: wcSecKey,
+    boltsPerCol: wcBoltsPerCol,
+    boltDiaMm: wcBoltDia,
+    totalBolts: wcTotalCount * wcBoltsPerCol,
+    steelWeightKg: wcSteelKg,
+    footingCount: wcEnabled && inputs.includeFoundations && (inputs.includeWindColFootings ?? true) ? wcTotalCount : 0,
+  };
 
   // Lean-To Addition Frames
   const leanToSlope = 1 / leanToSlopeRatio;
@@ -517,15 +613,16 @@ export function calculateEstimation(rawInputs: ProjectInputs): EstimationResult 
     inputs.buildingType === 'multistorey'
       ? Math.max(1, floorCount - 1)
       : ft === 'multilevel_mezzanine'
-      ? Math.max(2, Math.min(5, Math.round(inputs.mezzanineLevels || 3)))
+      ? Math.max(2, Math.min(8, Math.round(inputs.mezzanineLevels || 3)))
       : inputs.buildingType === 'decking'
-      ? Math.max(1, Math.min(5, Math.round(inputs.mezzanineLevels || 1)))
+      ? Math.max(1, Math.min(8, Math.round(inputs.mezzanineLevels || floorCount || 1)))
       : ft === 'mezzanine'
       ? Math.max(1, Math.round(inputs.mezzanineLevels || 1))
       : inputs.includeDecking
       ? 1
       : 0;
 
+  let floorBeamsPaintSqm = 0;
   if (hasDeckingLevels && deckingLevels > 0) {
     const dW = inputs.buildingType === 'multistorey' ? width : Math.min(width, Math.max(3, inputs.deckingWidth));
     const dL = inputs.buildingType === 'multistorey' ? length : Math.min(length, Math.max(3, inputs.deckingLength));
@@ -565,7 +662,9 @@ export function calculateEstimation(rawInputs: ProjectInputs): EstimationResult 
           totalKg: round1(dBays * secBeamLines * sBeamEachKg),
         }
       );
-      mainSteelSurfaceSqm += dFrames * dW * 1.35 + dBays * secBeamLines * baySpacingM * 1.05;
+      const lvlPaint = round1(dFrames * dW * 1.35 + dBays * secBeamLines * baySpacingM * 1.05);
+      floorBeamsPaintSqm += lvlPaint;
+      mainSteelSurfaceSqm += lvlPaint;
     }
 
     const sheetCoverWidthM = 0.9;
@@ -594,31 +693,124 @@ export function calculateEstimation(rawInputs: ProjectInputs): EstimationResult 
     slabConcreteCum = round2(deckingAreaSqm * effSlabM);
   }
 
-  // 3. SECONDARY STEEL (Purlins, Girts, Eave Struts, Canopy Brackets, Roof Monitor, Custom X-Bracing)
+  // 2B. STEEL STAIRCASES & STEPS (For Decking Sheet & Multi-Storey Buildings)
+  const stairConfigs = inputs.staircases ?? [];
+  const stairsEnabled = Boolean(inputs.includeStaircase && hasDeckingLevels && deckingLevels > 0 && stairConfigs.length > 0);
+  let stairTotalSteps = 0;
+  let stairStringerKg = 0;
+  let stairTreadKg = 0;
+  let stairHandrailKg = 0;
+
+  if (stairsEnabled) {
+    const floorHtM = inputs.buildingType === 'multistorey'
+      ? inputs.eaveHeight
+      : deckingLevels === 1
+      ? Math.min(totalBuildingHeightM - 0.5, inputs.deckingElevationM ?? 3.6)
+      : totalBuildingHeightM / Math.max(1, deckingLevels);
+
+    for (const st of stairConfigs) {
+      const stepsPerFl = Math.max(4, Math.round(st.stepsPerFloor));
+      const flightsTotal = deckingLevels;
+      const totalStepsThis = stepsPerFl * flightsTotal;
+      stairTotalSteps += totalStepsThis;
+
+      const treadM = Math.max(0.22, (st.stepTreadMm || 275) / 1000);
+      const flightRunM = stepsPerFl * treadM * 0.52; // dog-leg half-flight run
+      const flightLenM = round2(Math.hypot(floorHtM * 0.5, flightRunM) * 2 + 1.2); // 2 half-flights + landing
+      const stringerEachKg = round1(flightLenM * 24.2 * 2); // ISMC 200 twin stringers
+      const totalStrKg = round1(stringerEachKg * flightsTotal);
+      stairStringerKg += totalStrKg;
+
+      const treadEachKg = round1(st.stairWidthM * treadM * 0.008 * STEEL_DENSITY * 1.35); // 6mm cheq plate + support angles
+      const totalTrKg = round1(treadEachKg * totalStepsThis + st.stairWidthM * 1.2 * 45 * flightsTotal); // + mid-landing
+      stairTreadKg += totalTrKg;
+
+      const hrLenM = round2((flightLenM * 2 + st.stairWidthM * 2) * flightsTotal);
+      const hrKg = st.includeHandrail ? round1(hrLenM * 4.5) : 0;
+      stairHandrailKg += hrKg;
+
+      bomItems.push(
+        {
+          category: 'floor_beams',
+          mark: `${st.label}-STR`,
+          item: `Staircase ${st.label} stringer beams & mid-landing (${flightsTotal} floors, Bay ${st.bayIndex})`,
+          specification: 'ISMC 200 Twin Channel Stringers + Landing ISMB 150',
+          qty: flightsTotal * 2,
+          lengthEachM: round2(flightLenM / 2),
+          kgEach: round1(totalStrKg / (flightsTotal * 2)),
+          totalKg: totalStrKg,
+        },
+        {
+          category: 'floor_beams',
+          mark: `${st.label}-STP`,
+          item: `Staircase ${st.label} fabricated steps / treads (${stepsPerFl} steps/floor)`,
+          specification: `6mm Chequered Plate ${Math.round(st.stairWidthM * 1000)}×${st.stepTreadMm}mm + Folded Risers`,
+          qty: totalStepsThis,
+          lengthEachM: st.stairWidthM,
+          kgEach: round1(totalTrKg / totalStepsThis),
+          totalKg: totalTrKg,
+        }
+      );
+      if (hrKg > 0) {
+        bomItems.push({
+          category: 'secondary',
+          mark: `${st.label}-HR`,
+          item: `Staircase ${st.label} tubular safety handrail & balusters`,
+          specification: 'NB 40/32 MS Pipe Railing (900mm H)',
+          qty: flightsTotal,
+          lengthEachM: round2(hrLenM / flightsTotal),
+          kgEach: round1(hrKg / flightsTotal),
+          totalKg: hrKg,
+        });
+      }
+      const stPaint = round1((totalStrKg + totalTrKg + hrKg) * 0.028);
+      floorBeamsPaintSqm += stPaint;
+      mainSteelSurfaceSqm += stPaint;
+    }
+  }
+  const staircaseSummary: StaircaseSummary = {
+    enabled: stairsEnabled,
+    count: stairsEnabled ? stairConfigs.length : 0,
+    totalSteps: stairTotalSteps,
+    totalSteelKg: round1(stairStringerKg + stairTreadKg + stairHandrailKg),
+    stringerKg: round1(stairStringerKg),
+    treadPlateKg: round1(stairTreadKg),
+    handrailKg: round1(stairHandrailKg),
+  };
+
+  // 3. SECONDARY STEEL (Purlins, Girts, Tie Beams/Eave Struts, Canopy Brackets, Roof Monitor, Custom X-Bracing)
   const purlinSpec = PURLIN_PROFILES[inputs.purlinProfile] ?? PURLIN_PROFILES['Z200X60X20X3.15'];
   const girtSpec = PURLIN_PROFILES[inputs.girtProfile] ?? PURLIN_PROFILES['Z200X60X20X3.15'];
   const eaveSpec = EAVE_STRUT_PROFILES[inputs.eaveStrutProfile] ?? EAVE_STRUT_PROFILES['C200X75X20X2'];
 
-  const eaveStrutQty = bayCount * (isMono ? 2 : 2 + interiorColumnLines + leanToColumnLines);
+  const includeTieBeams = Boolean(inputs.includeTieBeams ?? true);
+  const interTieLines = includeTieBeams ? Math.max(0, Math.min(6, Math.round(inputs.intermediateTieBeamLines ?? 2))) : 0;
+  const eaveStrutLines = includeTieBeams ? (isMono ? 2 : 2 + interiorColumnLines + leanToColumnLines) + interTieLines : 0;
+  const eaveStrutQty = bayCount * eaveStrutLines;
   const eaveEachKg = round1(baySpacingM * eaveSpec.kgPerM);
-  bomItems.push({
-    category: 'secondary',
-    mark: 'ES',
-    item: 'Eave / valley strut & tie beam',
-    specification: inputs.eaveStrutProfile,
-    qty: eaveStrutQty,
-    lengthEachM: baySpacingM,
-    kgEach: eaveEachKg,
-    totalKg: round1(eaveStrutQty * eaveEachKg),
-  });
+  if (eaveStrutQty > 0) {
+    bomItems.push({
+      category: 'secondary',
+      mark: 'ES/TB',
+      item: `Eave struts & longitudinal tie beams (${eaveStrutLines} lines)`,
+      specification: inputs.eaveStrutProfile,
+      qty: eaveStrutQty,
+      lengthEachM: baySpacingM,
+      kgEach: eaveEachKg,
+      totalKg: round1(eaveStrutQty * eaveEachKg),
+    });
+  }
 
-  const wallGirtCount = inputs.includeWallCladding ? bayCount * 2 * inputs.girtLinesPerWall : 0;
+  const showWallGirts = Boolean(inputs.includeWallGirts ?? inputs.includeWallCladding);
+  const showGableGirts = Boolean(inputs.includeGableGirts ?? inputs.includeWallCladding);
+  const wallGirtCount = showWallGirts && !isDeckingMode ? bayCount * 2 * inputs.girtLinesPerWall : 0;
+  const gableGirtRuns = showGableGirts && !isDeckingMode ? 2 * Math.max(1, inputs.girtLinesPerWall) : 0;
   const girtEachKg = round1(baySpacingM * girtSpec.kgPerM);
   if (wallGirtCount > 0) {
     bomItems.push({
       category: 'secondary',
-      mark: 'GIRT',
-      item: 'Girt (side walls above masonry / full height)',
+      mark: 'GIRT-SW',
+      item: 'Side wall girts (above masonry / full height)',
       specification: inputs.girtProfile,
       qty: wallGirtCount,
       lengthEachM: baySpacingM,
@@ -626,24 +818,39 @@ export function calculateEstimation(rawInputs: ProjectInputs): EstimationResult 
       totalKg: round1(wallGirtCount * girtEachKg),
     });
   }
+  if (gableGirtRuns > 0) {
+    const gGirtEachKg = round1(width * girtSpec.kgPerM);
+    bomItems.push({
+      category: 'secondary',
+      mark: 'GIRT-EW',
+      item: 'Gable end wall girts (front & rear)',
+      specification: inputs.girtProfile,
+      qty: gableGirtRuns,
+      lengthEachM: width,
+      kgEach: gGirtEachKg,
+      totalKg: round1(gableGirtRuns * gGirtEachKg),
+    });
+  }
 
-  const roofWidthTotal = rafterSlopeLengthM * rafSegmentsPerFrame + (isLeanTo ? leanToRafterLenM : 0);
-  const purlinLines = Math.max(4, Math.ceil(roofWidthTotal / Math.max(0.8, inputs.purlinSpacingM)));
-  const purlinQty = bayCount * purlinLines;
+  const roofWidthTotal = hasPitchedRoof ? rafterSlopeLengthM * rafSegmentsPerFrame + (isLeanTo ? leanToRafterLenM : 0) : 0;
+  const purlinLines = hasPitchedRoof ? Math.max(4, Math.ceil(roofWidthTotal / Math.max(0.8, inputs.purlinSpacingM))) : 0;
+  const purlinQty = hasPitchedRoof ? bayCount * purlinLines : 0;
   const purlinEachKg = round1(baySpacingM * purlinSpec.kgPerM);
-  bomItems.push({
-    category: 'secondary',
-    mark: 'PUR',
-    item: 'Roof purlin',
-    specification: inputs.purlinProfile,
-    qty: purlinQty,
-    lengthEachM: baySpacingM,
-    kgEach: purlinEachKg,
-    totalKg: round1(purlinQty * purlinEachKg),
-  });
+  if (purlinQty > 0) {
+    bomItems.push({
+      category: 'secondary',
+      mark: 'PUR',
+      item: 'Roof purlin',
+      specification: inputs.purlinProfile,
+      qty: purlinQty,
+      lengthEachM: baySpacingM,
+      kgEach: purlinEachKg,
+      totalKg: round1(purlinQty * purlinEachKg),
+    });
+  }
 
   // Purlin Lapping (Continuous Nested Sleeves over Interior Rafters)
-  const includePurlinLapping = Boolean(inputs.includePurlinLapping ?? true);
+  const includePurlinLapping = Boolean((inputs.includePurlinLapping ?? true) && hasPitchedRoof);
   const purlinLapLenM = round2(Math.max(0.3, (inputs.purlinLapLengthMm ?? 600) / 1000));
   const purlinLapJoints = includePurlinLapping && bayCount > 1 ? (bayCount - 1) * purlinLines : 0;
   if (purlinLapJoints > 0) {
@@ -661,29 +868,31 @@ export function calculateEstimation(rawInputs: ProjectInputs): EstimationResult 
   }
 
   // Sag Rods (Roof + Wall Anti-Sag Ties with Nuts/Turnbuckles)
-  const includeSagRods = Boolean(inputs.includeSagRods ?? true);
+  const includeSagRods = Boolean((inputs.includeSagRods ?? true) && (hasPitchedRoof || wallGirtCount > 0));
   const sagRodDia = inputs.sagRodDiaMm ?? 12;
   const sagRowsPerBay = inputs.sagRodRowsPerBay ?? 2;
   const sagRodKgPerM = round2((Math.PI * Math.pow(sagRodDia / 2000, 2)) * STEEL_DENSITY);
   let totalSagRodKg = 0;
   if (includeSagRods) {
-    const roofSagRuns = bayCount * sagRowsPerBay * (isMono ? 1 : rafSegmentsPerFrame);
-    const roofSagLen = round2(rafterSlopeLengthM + 0.15);
-    const roofSagEachKg = round1(roofSagLen * sagRodKgPerM);
-    const roofSagTotalKg = round1(roofSagRuns * roofSagEachKg);
-    totalSagRodKg += roofSagTotalKg;
-    bomItems.push({
-      category: 'secondary',
-      mark: 'SAG-RF',
-      item: `Roof sag rods & ridge tie rods (${sagRowsPerBay} rows/bay)`,
-      specification: `Ø${sagRodDia} mm threaded rod + nuts (${sagRodKgPerM} kg/m)`,
-      qty: roofSagRuns,
-      lengthEachM: roofSagLen,
-      kgEach: roofSagEachKg,
-      totalKg: roofSagTotalKg,
-    });
+    if (hasPitchedRoof && rafterSlopeLengthM > 0) {
+      const roofSagRuns = bayCount * sagRowsPerBay * (isMono ? 1 : rafSegmentsPerFrame);
+      const roofSagLen = round2(rafterSlopeLengthM + 0.15);
+      const roofSagEachKg = round1(roofSagLen * sagRodKgPerM);
+      const roofSagTotalKg = round1(roofSagRuns * roofSagEachKg);
+      totalSagRodKg += roofSagTotalKg;
+      bomItems.push({
+        category: 'secondary',
+        mark: 'SAG-RF',
+        item: `Roof sag rods & ridge tie rods (${sagRowsPerBay} rows/bay)`,
+        specification: `Ø${sagRodDia} mm threaded rod + nuts (${sagRodKgPerM} kg/m)`,
+        qty: roofSagRuns,
+        lengthEachM: roofSagLen,
+        kgEach: roofSagEachKg,
+        totalKg: roofSagTotalKg,
+      });
+    }
 
-    if (inputs.includeWallCladding && (inputs.includeWallSagRods ?? true)) {
+    if (wallGirtCount > 0 && (inputs.includeWallSagRods ?? true)) {
       const sheetZoneH = Math.max(1.2, totalBuildingHeightM - (inputs.includeDadoWall ? inputs.dadoWallHeightM : 0));
       const wallSagRuns = bayCount * 2 * sagRowsPerBay;
       const wallSagLen = round2(sheetZoneH);
@@ -748,8 +957,8 @@ export function calculateEstimation(rawInputs: ProjectInputs): EstimationResult 
     }
   }
 
-  // PEB Roof Monitor (Optional — Auto or Manual Width & Height)
-  const monEnabled = Boolean(inputs.includeRoofMonitor);
+  // PEB Roof Monitor (Optional — Auto or Manual Width & Height, only when pitched roof exists)
+  const monEnabled = Boolean(inputs.includeRoofMonitor && hasPitchedRoof);
   const monMode = inputs.roofMonitorMode === 'manual' ? 'manual' : 'auto';
   const monW = monEnabled
     ? monMode === 'auto'
@@ -897,20 +1106,22 @@ export function calculateEstimation(rawInputs: ProjectInputs): EstimationResult 
   // CP-1: Column-to-Rafter 1 Knee End Plates (2 mating plates per knee joint + column cap plate)
   const cp1EachPlateKg = plateKgCalc(colToRaf1.plateWidthMm, colToRaf1.plateHeightMm, colToRaf1.plateThkMm);
   const capPlateKg = plateKgCalc(inputs.colFlangeWidthMm + 20, inputs.colWebDepthEndMm + 40, Math.max(12, colToRaf1.plateThkMm - 4));
-  const kneeJointCount = frameCount * 2;
-  bomItems.push({
-    category: 'connections',
-    mark: 'CP-1',
-    item: `Column to Rafter-1 knee end plates & cap plates (${colToRaf1.boltCount}×M${colToRaf1.boltDiaMm}/joint)`,
-    specification: `PL ${colToRaf1.plateWidthMm}×${colToRaf1.plateHeightMm}×${colToRaf1.plateThkMm} (2/joint + cap)`,
-    qty: kneeJointCount * 2,
-    lengthEachM: 0,
-    kgEach: round1(cp1EachPlateKg + capPlateKg / 2),
-    totalKg: round1(kneeJointCount * (cp1EachPlateKg * 2 + capPlateKg)),
-  });
+  const kneeJointCount = hasPitchedRoof ? frameCount * 2 : 0;
+  if (kneeJointCount > 0) {
+    bomItems.push({
+      category: 'connections',
+      mark: 'CP-1',
+      item: `Column to Rafter-1 ${rafterChain.kneeJointType === 'top_mount' ? 'top-mount' : 'side-mount'} knee end plates (${colToRaf1.boltCount}×M${colToRaf1.boltDiaMm}/joint)`,
+      specification: `PL ${colToRaf1.plateWidthMm}×${colToRaf1.plateHeightMm}×${colToRaf1.plateThkMm} (2/joint + cap)`,
+      qty: kneeJointCount * 2,
+      lengthEachM: 0,
+      kgEach: round1(cp1EachPlateKg + capPlateKg / 2),
+      totalKg: round1(kneeJointCount * (cp1EachPlateKg * 2 + capPlateKg)),
+    });
+  }
 
   // SP-1: Rafter 1 to Rafter 2 Splice Plates (when rafterPartsPerSide >= 2)
-  const sp1JointsTotal = partsPerSide >= 2 ? frameCount * (isMono ? 1 : rafSegmentsPerFrame) * (partsPerSide - 1) : 0;
+  const sp1JointsTotal = hasPitchedRoof && partsPerSide >= 2 ? frameCount * (isMono ? 1 : rafSegmentsPerFrame) * (partsPerSide - 1) : 0;
   if (sp1JointsTotal > 0) {
     const sp1EachPlateKg = plateKgCalc(raf1ToRaf2.plateWidthMm, raf1ToRaf2.plateHeightMm, raf1ToRaf2.plateThkMm);
     bomItems.push({
@@ -926,7 +1137,7 @@ export function calculateEstimation(rawInputs: ProjectInputs): EstimationResult 
   }
 
   // SP-2 / CP-2: Rafter-2 to Center Rafter (or Ridge Apex) Connection Plates
-  const sp2JointsTotal = isMono ? 0 : frameCount * (includeCenterRafter ? 2 : isMultiGable ? gableCount : 1);
+  const sp2JointsTotal = !hasPitchedRoof || isMono ? 0 : frameCount * (includeCenterRafter ? 2 : isMultiGable ? gableCount : 1);
   if (sp2JointsTotal > 0) {
     const sp2EachPlateKg = plateKgCalc(raf2ToCenter.plateWidthMm, raf2ToCenter.plateHeightMm, raf2ToCenter.plateThkMm);
     bomItems.push({
@@ -959,18 +1170,18 @@ export function calculateEstimation(rawInputs: ProjectInputs): EstimationResult 
     const rafStfEachKg = plateKgCalc(rafStfW, rafStfH, stfThk);
     const rafStfQty = frameCount * rafSegmentsPerFrame * rafStfPerSide * 2;
 
-    bomItems.push(
-      {
-        category: 'connections',
-        mark: 'STF-COL',
-        item: `Column web & haunch stiffener plates (${colStfPerCol} pairs/col)`,
-        specification: `PL ${colStfW}×${colStfH}×${stfThk} (both sides of web)`,
-        qty: colStfQty,
-        lengthEachM: 0,
-        kgEach: colStfEachKg,
-        totalKg: round1(colStfQty * colStfEachKg),
-      },
-      {
+    bomItems.push({
+      category: 'connections',
+      mark: 'STF-COL',
+      item: `Column web & haunch stiffener plates (${colStfPerCol} pairs/col)`,
+      specification: `PL ${colStfW}×${colStfH}×${stfThk} (both sides of web)`,
+      qty: colStfQty,
+      lengthEachM: 0,
+      kgEach: colStfEachKg,
+      totalKg: round1(colStfQty * colStfEachKg),
+    });
+    if (rafStfQty > 0) {
+      bomItems.push({
         category: 'connections',
         mark: 'STF-RAF',
         item: `Rafter web & splice stiffener plates (${rafStfPerSide} pairs/side)`,
@@ -979,11 +1190,11 @@ export function calculateEstimation(rawInputs: ProjectInputs): EstimationResult 
         lengthEachM: 0,
         kgEach: rafStfEachKg,
         totalKg: round1(rafStfQty * rafStfEachKg),
-      }
-    );
+      });
+    }
   }
 
-  // Column Base Plates & Base Stiffener Gussets
+  // Column Base Plates & Base Stiffener Gussets (Main + Wind Columns)
   const bpW = Math.max(220, inputs.basePlateWidthMm ?? inputs.colFlangeWidthMm + 140);
   const bpL = Math.max(360, inputs.basePlateLengthMm ?? inputs.colWebDepthStartMm + 180);
   const bpT = Math.max(10, inputs.basePlateThkMm);
@@ -998,6 +1209,23 @@ export function calculateEstimation(rawInputs: ProjectInputs): EstimationResult 
     kgEach: basePlateEachKg,
     totalKg: round1(totalColumns * basePlateEachKg),
   });
+
+  if (wcEnabled && wcTotalCount > 0) {
+    const wcBpL = Math.max(260, inputs.windColBasePlateLengthMm ?? 380);
+    const wcBpW = Math.max(200, inputs.windColBasePlateWidthMm ?? 260);
+    const wcBpT = Math.max(10, inputs.windColBasePlateThkMm ?? 16);
+    const wcBpEachKg = plateKgCalc(wcBpW, wcBpL, wcBpT);
+    bomItems.push({
+      category: 'connections',
+      mark: 'WC-BP',
+      item: `Wind column base plates (${wcBoltsPerCol}×M${wcBoltDia} anchor bolts)`,
+      specification: `PL ${wcBpL}×${wcBpW}×${wcBpT} mm`,
+      qty: wcTotalCount,
+      lengthEachM: 0,
+      kgEach: wcBpEachKg,
+      totalKg: round1(wcTotalCount * wcBpEachKg),
+    });
+  }
 
   if (inputs.includeBaseStiffeners ?? true) {
     const bsEachKg = plateKgCalc(120, 220, Math.max(8, Math.round(bpT * 0.5)));
@@ -1014,32 +1242,56 @@ export function calculateEstimation(rawInputs: ProjectInputs): EstimationResult 
     });
   }
 
-  // Purlin & Girt Cleats
-  const cleatKey = inputs.purlinCleatSpec ?? 'PL 100X160X6';
-  const cleatSpecInfo = PURLIN_CLEAT_PROFILES[cleatKey] ?? PURLIN_CLEAT_PROFILES['PL 100X160X6'];
+  // Purlin & Girt Cleats (Preset or Custom Size)
+  const isCustomCleat = inputs.purlinCleatMode === 'custom';
+  const cleatW = Math.max(60, inputs.customCleatWidthMm ?? 100);
+  const cleatH = Math.max(80, inputs.customCleatHeightMm ?? 160);
+  const cleatT = Math.max(4, inputs.customCleatThkMm ?? 6);
+  const cleatKey = isCustomCleat
+    ? `PL ${cleatW}×${cleatH}×${cleatT} (Custom)`
+    : (inputs.purlinCleatSpec ?? 'PL 100X160X6');
+  const cleatEachKg = isCustomCleat
+    ? round2((cleatW / 1000) * (cleatH / 1000) * (cleatT / 1000) * STEEL_DENSITY)
+    : (PURLIN_CLEAT_PROFILES[cleatKey] ?? PURLIN_CLEAT_PROFILES['PL 100X160X6']).kgEach;
   const purlinCleatQty = purlinQty * 2;
-  const girtCleatQty = wallGirtCount * 2;
-  bomItems.push({
-    category: 'connections',
-    mark: 'CLEATS',
-    item: `Purlin & girt cleat plates (${inputs.purlinCleatBoltsEach ?? 2} bolts/cleat)`,
-    specification: cleatKey,
-    qty: purlinCleatQty + girtCleatQty,
-    lengthEachM: 0,
-    kgEach: cleatSpecInfo.kgEach,
-    totalKg: round1((purlinCleatQty + girtCleatQty) * cleatSpecInfo.kgEach),
-  });
+  const girtCleatQty = (wallGirtCount + gableGirtRuns) * 2;
+  if (purlinCleatQty + girtCleatQty > 0) {
+    bomItems.push({
+      category: 'connections',
+      mark: 'CLEATS',
+      item: `Purlin & girt cleat plates (${inputs.purlinCleatBoltsEach ?? 2} bolts/cleat)`,
+      specification: cleatKey,
+      qty: purlinCleatQty + girtCleatQty,
+      lengthEachM: 0,
+      kgEach: cleatEachKg,
+      totalKg: round1((purlinCleatQty + girtCleatQty) * cleatEachKg),
+    });
+  }
 
-  // 4B. FLANGE BRACING (RAKER ANGLE) TRANSPARENT CALCULATION
-  const fbProfileKey = inputs.flangeBraceProfile || 'ISA 50X50X5';
-  const fbSpec = FLANGE_BRACE_PROFILES[fbProfileKey] ?? FLANGE_BRACE_PROFILES['ISA 50X50X5'];
+  // 4B. FLANGE BRACING (RAKER ANGLE) TRANSPARENT CALCULATION (With Custom Angle & End-Wall 1-Side Rule)
+  const isCustomFb = inputs.flangeBraceMode === 'custom';
+  const fbA = Math.max(25, inputs.customFlangeBraceLegAMm ?? 50);
+  const fbB = Math.max(25, inputs.customFlangeBraceLegBMm ?? 50);
+  const fbT = Math.max(3, inputs.customFlangeBraceThkMm ?? 5);
+  const fbProfileKey = isCustomFb
+    ? `ISA ${fbA}×${fbB}×${fbT} (Custom)`
+    : (inputs.flangeBraceProfile || 'ISA 50X50X5');
+  const fbKgPerM = isCustomFb
+    ? round2((fbA + fbB - fbT) * fbT * 0.00785)
+    : (FLANGE_BRACE_PROFILES[fbProfileKey] ?? FLANGE_BRACE_PROFILES['ISA 50X50X5']).kgPerM;
+
   const fbInterval = inputs.flangeBraceRafterInterval ?? 2;
-  const purlinLinesPerRafter = Math.max(2, Math.round(purlinLines / rafSegmentsPerFrame));
-  const rafterBracesPerRafter = Math.max(2, Math.ceil(purlinLinesPerRafter / fbInterval) * 2); // paired both sides of web
-  const rafterBracesPerFrame = rafterBracesPerRafter * rafSegmentsPerFrame;
+  const purlinLinesPerRafter = hasPitchedRoof ? Math.max(2, Math.round(purlinLines / Math.max(1, rafSegmentsPerFrame))) : 0;
+  const rafterBracePairsPerRafter = hasPitchedRoof ? Math.max(2, Math.ceil(purlinLinesPerRafter / fbInterval)) : 0;
+  const endWallOneSide = Boolean(inputs.endWallOneSideFlangeBrace ?? true);
+  const interiorFramesCount = Math.max(0, frameCount - 2);
+  const endFramesCount = Math.min(2, frameCount);
+  const endFrameSideMult = endWallOneSide ? 1 : 2;
+
+  const rafterBracesPerFrame = rafterBracePairsPerRafter * 2 * Math.max(1, rafSegmentsPerFrame);
   const colBracesPerCol = Math.max(1, inputs.flangeBraceColPerSide ?? inputs.girtLinesPerWall);
-  const colBracesPerFrame = colBracesPerCol * 2 * 2; // 2 perimeter columns × 2 sides of flange
-  const totalBracesPerFrame = rafterBracesPerFrame + colBracesPerFrame;
+  const colBracesPerFrame = colBracesPerCol * 2 * 2; // 2 perimeter columns × 2 sides of flange (interior)
+  const totalBracesPerFrame = (hasPitchedRoof ? rafterBracesPerFrame : 0) + colBracesPerFrame;
 
   const autoRafLenM = round2(
     Math.sqrt(Math.pow((inputs.rafWebDepthStartMm + inputs.rafWebDepthEndMm) / 2000 + 0.18, 2) + 0.45 * 0.45)
@@ -1055,23 +1307,26 @@ export function calculateEstimation(rawInputs: ProjectInputs): EstimationResult 
     ? Math.max(0.4, inputs.flangeBraceManualLengthM || 1.15)
     : autoColLenM;
 
-  const totalRafFbQty = frameCount * rafterBracesPerFrame;
-  const totalColFbQty = frameCount * colBracesPerFrame;
+  const totalRafFbQty = hasPitchedRoof
+    ? interiorFramesCount * rafterBracesPerFrame + endFramesCount * rafterBracePairsPerRafter * endFrameSideMult * Math.max(1, rafSegmentsPerFrame)
+    : 0;
+  const totalColFbQty =
+    interiorFramesCount * colBracesPerFrame + endFramesCount * colBracesPerCol * 2 * endFrameSideMult;
   const flangeBraceQty = totalRafFbQty + totalColFbQty;
   const flangeBraceTotalLenM = round1(totalRafFbQty * rafterBraceLengthM + totalColFbQty * colBraceLengthM);
   const avgBraceLengthM = round2(flangeBraceTotalLenM / Math.max(1, flangeBraceQty));
-  const flangeBraceWeightKg = round1(flangeBraceTotalLenM * fbSpec.kgPerM);
-  const fbGussetPlatesQty = flangeBraceQty; // 1 welded gusset tab per angle on web/flange
+  const flangeBraceWeightKg = round1(flangeBraceTotalLenM * fbKgPerM);
+  const fbGussetPlatesQty = flangeBraceQty;
   const fbGussetPlatesKg = round1(fbGussetPlatesQty * 0.72);
-  const fbBoltsQty = flangeBraceQty * 3; // 2 bolts at purlin/girt cleat + 1/2 at gusset
+  const fbBoltsQty = flangeBraceQty * 3;
 
   const flangeBracing: FlangeBracingCalculation = {
     profile: fbProfileKey,
-    kgPerM: fbSpec.kgPerM,
+    kgPerM: fbKgPerM,
     purlinCountPerFrame: purlinLines,
     rafterInterval: fbInterval,
-    rafterBracesPerRafter,
-    rafterBracesPerFrame,
+    rafterBracesPerRafter: rafterBracePairsPerRafter * 2,
+    rafterBracesPerFrame: hasPitchedRoof ? rafterBracesPerFrame : 0,
     colBracesPerCol,
     colBracesPerFrame,
     totalBracesPerFrame,
@@ -1084,7 +1339,7 @@ export function calculateEstimation(rawInputs: ProjectInputs): EstimationResult 
     gussetPlatesQty: fbGussetPlatesQty,
     gussetPlatesKg: fbGussetPlatesKg,
     boltsQty: fbBoltsQty,
-    formulaNote: `Rafter: ${purlinLinesPerRafter} purlins/rafter ÷ every ${fbInterval} purlin × 2 sides × ${rafSegmentsPerFrame} rafters = ${rafterBracesPerFrame}/frame; Columns: 2 cols × ${colBracesPerCol} girts × 2 sides = ${colBracesPerFrame}/frame; Length = √(D_avg² + 0.45²)`,
+    formulaNote: `Int. Frames (${interiorFramesCount}): 2 sides/web; End Walls (${endFramesCount}): ${endFrameSideMult} side/web · ${rafterBracesPerFrame} raf + ${colBracesPerFrame} col/int-frame · Len = √(D_avg² + 0.45²)`,
   };
 
   bomItems.push(
@@ -1138,7 +1393,63 @@ export function calculateEstimation(rawInputs: ProjectInputs): EstimationResult 
     planAreaSqm * floorCount + (inputs.buildingType === 'peb' && hasDeckingLevels ? deckingAreaSqm : 0)
   );
   const steelIntensityKgPerSqm = round2(totalSteelKg / Math.max(1, planAreaSqm));
-  const paintSurfaceAreaSqm = round1(mainSteelSurfaceSqm + connectionsKg * 0.025);
+
+  // Transparent Painting Area Breakdown
+  const secondaryPaintSqm = (inputs.includeSecondaryInPaint ?? true) ? round1(secondaryKg * 0.032) : 0;
+  const connPaintSqm = round1(connectionsKg * 0.025);
+  const paintBreakdown: PaintBreakdownItem[] = [
+    {
+      memberGroup: 'Main Columns (outer & inner perimeter)',
+      areaSqm: mainColsPaintSqm,
+      formulaNote: `${frameCount * 2} cols × ${round2(colPerimeterM)}m perim × ${totalBuildingHeightM}m`,
+    },
+    ...(mainRafsPaintSqm > 0
+      ? [
+          {
+            memberGroup: 'Main Rafters (R1 / R2 / Center Rafter)',
+            areaSqm: mainRafsPaintSqm,
+            formulaNote: `${frameCount * rafSegmentsPerFrame} rafters × ${round2(rafPerimeterM)}m perim × ${rafterSlopeLengthM}m`,
+          },
+        ]
+      : []),
+    ...(intColsPaintSqm + wcPaintSqm > 0
+      ? [
+          {
+            memberGroup: 'Interior & Gable Wind Columns',
+            areaSqm: round1(intColsPaintSqm + wcPaintSqm),
+            formulaNote: `${frameCount * interiorColumnLines} int cols + ${wcTotalCount} wind cols`,
+          },
+        ]
+      : []),
+    ...(floorBeamsPaintSqm > 0
+      ? [
+          {
+            memberGroup: 'Floor Beams, Joists & Staircases',
+            areaSqm: round1(floorBeamsPaintSqm),
+            formulaNote: `${deckingLevels} floor levels${stairsEnabled ? ` + ${stairConfigs.length} staircase(s)` : ''}`,
+          },
+        ]
+      : []),
+    ...(secondaryPaintSqm > 0
+      ? [
+          {
+            memberGroup: 'Purlins, Girts, Tie Beams & Bracing',
+            areaSqm: secondaryPaintSqm,
+            formulaNote: `${round0(secondaryKg)} kg × 0.032 m²/kg`,
+          },
+        ]
+      : []),
+    {
+      memberGroup: 'Connection Plates, Base Plates & Stiffeners',
+      areaSqm: connPaintSqm,
+      formulaNote: `${round0(connectionsKg)} kg × 0.025 m²/kg`,
+    },
+  ];
+  const computedPaintAreaSqm = round1(mainSteelSurfaceSqm + secondaryPaintSqm + connPaintSqm);
+  const paintSurfaceAreaSqm =
+    inputs.paintAreaMode === 'manual' && (inputs.manualPaintAreaSqm ?? 0) > 0
+      ? round1(inputs.manualPaintAreaSqm!)
+      : computedPaintAreaSqm;
 
   const categorySummaries: CategorySummary[] = [
     {
@@ -1173,18 +1484,20 @@ export function calculateEstimation(rawInputs: ProjectInputs): EstimationResult 
     }
   );
 
-  // 5. BOLTS (Exact Joint-by-Joint + Anchor + Cleat + Lap + Flange Brace)
+  // 5. BOLTS (Exact Joint-by-Joint + Anchor + Wind Col Anchor + Cleat + Lap + Flange Brace)
   const anchorBoltDia = inputs.anchorBoltDiaMm ?? 20;
   const anchorBoltLen = inputs.anchorBoltLengthMm ?? 600;
-  const anchorBoltQty = totalColumns * inputs.anchorBoltsPerColumn;
+  const mainColAnchorQty = totalColumns * inputs.anchorBoltsPerColumn;
+  const wcAnchorQty = wcTotalCount * wcBoltsPerCol;
+  const anchorBoltQty = mainColAnchorQty + wcAnchorQty;
 
   const purlinLapBolts = purlinLapJoints * 4; // 4 M12 lap bolts per purlin sleeve
   const cleatBolts = (purlinCleatQty + girtCleatQty) * (inputs.purlinCleatBoltsEach ?? 2);
   const secondaryBoltQty = cleatBolts + purlinLapBolts + fbBoltsQty;
 
-  const cp1BoltsTotal = kneeJointCount * colToRaf1.boltCount;
-  const sp1BoltsTotal = sp1JointsTotal * raf1ToRaf2.boltCount;
-  const sp2BoltsTotal = sp2JointsTotal * raf2ToCenter.boltCount;
+  const cp1BoltsTotal = hasPitchedRoof ? kneeJointCount * colToRaf1.boltCount : 0;
+  const sp1BoltsTotal = hasPitchedRoof ? sp1JointsTotal * raf1ToRaf2.boltCount : 0;
+  const sp2BoltsTotal = hasPitchedRoof ? sp2JointsTotal * raf2ToCenter.boltCount : 0;
   const hsBoltQty =
     cp1BoltsTotal +
     sp1BoltsTotal +
@@ -1194,8 +1507,8 @@ export function calculateEstimation(rawInputs: ProjectInputs): EstimationResult 
 
   const boltItems: BoltLineItem[] = [
     {
-      item: `Anchor bolt (${inputs.anchorBoltsPerColumn} nos/col · 2 nuts + plate washer)`,
-      specification: `M${anchorBoltDia}×${anchorBoltLen} mm F1554 Gr36`,
+      item: `Anchor bolts (${inputs.anchorBoltsPerColumn}/main col${wcTotalCount > 0 ? ` + ${wcBoltsPerCol}/wind col` : ''} · 2 nuts + washer)`,
+      specification: `M${anchorBoltDia}×${anchorBoltLen} mm${wcTotalCount > 0 ? ` & WC M${wcBoltDia}` : ''} F1554 Gr36`,
       quantity: anchorBoltQty,
       unitRate: inputs.rates.anchorBoltEach,
       amount: round0(anchorBoltQty * inputs.rates.anchorBoltEach),
@@ -1270,31 +1583,47 @@ export function calculateEstimation(rawInputs: ProjectInputs): EstimationResult 
       .reduce((a, s) => a + (s.widthM + 0.6) + (s.canopyProjectionM ?? 1.2) * 2, 0);
 
   const gutterSidesCount = (inputs.gutterLeft ? 1 : 0) + (inputs.gutterRight ? 1 : 0) + (isMultiGable ? gableCount - 1 : 0);
-  const gutterTotalLengthM = inputs.includeRoofCladding ? round2(gutterSidesCount * length) : 0;
+  const gutterTotalLengthM = inputs.includeRoofCladding && hasPitchedRoof ? round2(gutterSidesCount * length) : 0;
   const pipeSpacing = Math.max(6, inputs.downPipeSpacingM || 14);
   const pipesPerActiveSide = gutterTotalLengthM > 0 ? Math.ceil(length / pipeSpacing) + 1 : 0;
   const downPipeCount = gutterSidesCount * pipesPerActiveSide;
   const downPipeLengthM = round1(downPipeCount * totalBuildingHeightM);
 
-  // 7. FOUNDATIONS
-  const footingCount = totalColumns;
+  // 7. FOUNDATIONS (Main Columns + Optional Wind Column Footings)
+  const mainFootingCount = totalColumns;
+  const wcFootingCount = wcEnabled && (inputs.includeWindColFootings ?? true) ? wcTotalCount : 0;
+  const footingCount = mainFootingCount + wcFootingCount;
   const sbc = Math.max(80, inputs.soilBearingCapacityKpa);
   const footingSizeM =
     inputs.buildingType === 'multistorey' || isEotCrane
       ? Math.max(2.0, 2.4 * (150 / sbc))
       : Math.max(1.6, 1.8 * (150 / sbc));
+  const wcFootingSizeM = Math.max(1.1, round2(footingSizeM * 0.65));
   const footingDepthM = inputs.buildingType === 'multistorey' ? 2.1 : 1.65;
+  const wcFootingDepthM = 1.35;
   const excVolEach = round2((footingSizeM + 0.6) * (footingSizeM + 0.6) * footingDepthM);
-  const excTotalCum = inputs.includeFoundations ? round2(footingCount * excVolEach) : 0;
+  const wcExcEach = round2((wcFootingSizeM + 0.5) * (wcFootingSizeM + 0.5) * wcFootingDepthM);
+  const excTotalCum = inputs.includeFoundations
+    ? round2(mainFootingCount * excVolEach + wcFootingCount * wcExcEach)
+    : 0;
   const pccTotalCum = inputs.includeFoundations
-    ? round2(footingCount * (footingSizeM + 0.2) * (footingSizeM + 0.2) * 0.1)
+    ? round2(
+        mainFootingCount * (footingSizeM + 0.2) * (footingSizeM + 0.2) * 0.1 +
+          wcFootingCount * (wcFootingSizeM + 0.2) * (wcFootingSizeM + 0.2) * 0.1
+      )
     : 0;
   const rccTotalCum = inputs.includeFoundations
-    ? round2(footingCount * (footingSizeM * footingSizeM * 0.4 + 0.5 * 0.65 * (footingDepthM - 0.4)))
+    ? round2(
+        mainFootingCount * (footingSizeM * footingSizeM * 0.4 + 0.5 * 0.65 * (footingDepthM - 0.4)) +
+          wcFootingCount * (wcFootingSizeM * wcFootingSizeM * 0.3 + 0.35 * 0.45 * (wcFootingDepthM - 0.3))
+      )
     : 0;
   const rebarTotalKg = inputs.includeFoundations ? round2(rccTotalCum * 58) : 0;
   const formworkTotalSqm = inputs.includeFoundations
-    ? round2(footingCount * (4 * footingSizeM * 0.4 + 2 * (0.5 + 0.65) * (footingDepthM - 0.4)))
+    ? round2(
+        mainFootingCount * (4 * footingSizeM * 0.4 + 2 * (0.5 + 0.65) * (footingDepthM - 0.4)) +
+          wcFootingCount * (4 * wcFootingSizeM * 0.3 + 2 * (0.35 + 0.45) * (wcFootingDepthM - 0.3))
+      )
     : 0;
   const backfillCum = inputs.includeFoundations ? round2(Math.max(0, excTotalCum - pccTotalCum - rccTotalCum)) : 0;
   const groutKg = inputs.includeFoundations ? round2(footingCount * 0.55 * 0.28 * 0.04 * 2200 * 1.85) : 0;
@@ -1443,7 +1772,68 @@ export function calculateEstimation(rawInputs: ProjectInputs): EstimationResult 
     }
   );
 
-  // PAINT (Supports Universal Paint & Custom Specs)
+  // Resolved Turbo Fan Positions (Auto Grid or Custom Per-Fan Positions)
+  const tvCount = hasPitchedRoof ? Math.max(0, Math.round(inputs.turboVentCount)) : 0;
+  const resolvedTurboVents: TurboVentPositionItem[] = (() => {
+    if (tvCount === 0) return [];
+    if (inputs.turboVentPositionMode === 'custom' && (inputs.turboVentCustomPositions?.length ?? 0) > 0) {
+      return inputs.turboVentCustomPositions!.slice(0, Math.max(1, tvCount));
+    }
+    const placement = inputs.turboVentPlacement ?? 'ridge';
+    const bStart = Math.max(1, Math.min(bayCount, inputs.turboVentStartBay ?? 1));
+    const bEnd = Math.max(bStart, Math.min(bayCount, inputs.turboVentEndBay ?? bayCount));
+    const spanBays = Math.max(1, bEnd - bStart + 1);
+    return Array.from({ length: tvCount }, (_, idx) => {
+      const frac = (idx + 0.5) / tvCount;
+      const bayFloat = bStart + frac * spanBays;
+      const bayIdx = Math.min(bEnd, Math.max(bStart, Math.floor(bayFloat)));
+      const bayOffsetPct = Math.round(Math.min(85, Math.max(15, (bayFloat - Math.floor(bayFloat)) * 100 || 50)));
+      const side: TurboVentPositionItem['placement'] =
+        placement === 'both_slopes' ? (idx % 2 === 0 ? 'left_slope' : 'right_slope') : placement;
+      return {
+        id: `tv-auto-${idx + 1}`,
+        bayIndex: bayIdx,
+        placement: side,
+        bayOffsetPct,
+        slopeOffsetPct: side === 'ridge' ? 100 : 55,
+      };
+    });
+  })();
+
+  // FABRICATION CHARGES, LABOUR & CUSTOM ACCESSORIES
+  if (inputs.includeFabricationCharges) {
+    const isLump = inputs.fabricationChargeMode === 'lumpsum';
+    const fabQty = isLump ? 1 : grossBilledSteelKg;
+    const fabRate = isLump ? (inputs.fabricationLumpsum ?? 0) : (inputs.fabricationRatePerKg ?? 18);
+    costLines.push({
+      sl: sl++,
+      section: 'FABRICATION, LABOUR & ACCESSORIES',
+      description: isLump
+        ? 'Steel fabrication, welding, shot-blasting & erection labour (Lumpsum)'
+        : 'Steel fabrication, SAW welding & erection charges (per kg)',
+      unit: isLump ? 'LS' : 'kg',
+      quantity: fabQty,
+      rate: fabRate,
+      amount: round0(fabQty * fabRate),
+      basis: isLump ? 'Lumpsum fabrication & labour package' : `${grossBilledSteelKg.toLocaleString('en-IN')} kg gross steel`,
+    });
+  }
+
+  for (const ci of inputs.customCostItems ?? []) {
+    if (!ci.description.trim()) continue;
+    costLines.push({
+      sl: sl++,
+      section: 'FABRICATION, LABOUR & ACCESSORIES',
+      description: ci.description,
+      unit: ci.unit || 'nos',
+      quantity: Math.max(0, ci.quantity || 0),
+      rate: Math.max(0, ci.rate || 0),
+      amount: round0(Math.max(0, ci.quantity || 0) * Math.max(0, ci.rate || 0)),
+      basis: ci.basis || 'Custom labour / accessory item',
+    });
+  }
+
+  // PAINT (Supports Universal Paint & Custom Specs + Editable Surface Area)
   const paintInfo = PAINT_SYSTEMS[inputs.paintSystem] ?? PAINT_SYSTEMS.universal;
   const paintDesc =
     inputs.paintSystem === 'universal'
@@ -1457,7 +1847,10 @@ export function calculateEstimation(rawInputs: ProjectInputs): EstimationResult 
     quantity: paintSurfaceAreaSqm,
     rate: inputs.rates.paintPerSqm,
     amount: round0(paintSurfaceAreaSqm * inputs.rates.paintPerSqm),
-    basis: `Primary & secondary steel surface area (${inputs.steelColor})`,
+    basis:
+      inputs.paintAreaMode === 'manual'
+        ? `Manual edited paint surface area (${inputs.steelColor})`
+        : `Calculated steel surface area (${inputs.steelColor})`,
   });
 
   // DECKING
@@ -1719,19 +2112,21 @@ export function calculateEstimation(rawInputs: ProjectInputs): EstimationResult 
     );
   }
 
-  if (inputs.skylightCount > 0) {
+  if (inputs.includeRoofCladding && (inputs.includeSkylights ?? true) && inputs.skylightCount > 0) {
+    const skyAlign = inputs.skylightAlignment ?? 'staggered';
+    const skySide = inputs.skylightSide ?? 'both_slopes';
     costLines.push({
       sl: sl++,
       section: 'ROOF, WALL SHEETING & SHUTTERS',
-      description: 'Polycarbonate UV-stabilised skylight roof sheets (2mm)',
+      description: `Polycarbonate UV-stabilised skylight roof sheets (${inputs.skylightWidthM ?? 1.1}×${inputs.skylightLengthM ?? 2.4}m, ${skyAlign.replace('_', ' ')})`,
       unit: 'nos',
       quantity: inputs.skylightCount,
       rate: inputs.rates.skylightEach,
       amount: round0(inputs.skylightCount * inputs.rates.skylightEach),
-      basis: 'natural daylighting panels',
+      basis: `${skySide.replace('_', ' ')} daylighting panels`,
     });
   }
-  if (inputs.turboVentCount > 0) {
+  if (tvCount > 0) {
     const tvDia = inputs.turboVentDiaInch ?? 24;
     const tvLoc = inputs.turboVentPlacement ?? 'ridge';
     const tvLocLabel =
@@ -1747,10 +2142,13 @@ export function calculateEstimation(rawInputs: ProjectInputs): EstimationResult 
       section: 'ROOF, WALL SHEETING & SHUTTERS',
       description: `Roof turbo ventilators (SS-304 ${tvDia}" throat — ${tvLocLabel}) incl. FRP base plate`,
       unit: 'nos',
-      quantity: inputs.turboVentCount,
+      quantity: tvCount,
       rate: inputs.rates.turboVentEach,
-      amount: round0(inputs.turboVentCount * inputs.rates.turboVentEach),
-      basis: `Bays ${inputs.turboVentStartBay ?? 1}..${inputs.turboVentEndBay ?? bayCount} (${tvLocLabel})`,
+      amount: round0(tvCount * inputs.rates.turboVentEach),
+      basis:
+        inputs.turboVentPositionMode === 'custom'
+          ? `Custom bays (${resolvedTurboVents.map((t) => `B${t.bayIndex}`).join(', ')})`
+          : `Bays ${inputs.turboVentStartBay ?? 1}..${inputs.turboVentEndBay ?? bayCount} (${tvLocLabel})`,
     });
   }
 
@@ -1847,12 +2245,14 @@ export function calculateEstimation(rawInputs: ProjectInputs): EstimationResult 
     costLines.filter((c) => c.section === sec).reduce((a, c) => a + c.amount, 0);
 
   const steelSubtotal = sumSection('STRUCTURAL STEEL');
+  const fabricationSubtotal = sumSection('FABRICATION, LABOUR & ACCESSORIES');
   const paintSubtotal = sumSection('SURFACE PAINTING & COATING');
   const deckingSubtotal = sumSection('DECKING & FLOOR SLAB');
   const claddingSubtotal = sumSection('ROOF, WALL SHEETING & SHUTTERS');
   const foundationSubtotal = sumSection('MASONRY DADO WALL & FOUNDATIONS');
 
-  const subtotal = steelSubtotal + paintSubtotal + deckingSubtotal + claddingSubtotal + foundationSubtotal;
+  const subtotal =
+    steelSubtotal + fabricationSubtotal + paintSubtotal + deckingSubtotal + claddingSubtotal + foundationSubtotal;
   const contingencyAmount = round0(subtotal * (inputs.contingencyPct / 100));
   const gstAmount = round0((subtotal + contingencyAmount) * (inputs.gstPct / 100));
   const grandTotal = subtotal + contingencyAmount + gstAmount;
@@ -1900,7 +2300,11 @@ export function calculateEstimation(rawInputs: ProjectInputs): EstimationResult 
     rafterChain,
     flangeBracing,
     roofMonitor,
+    staircaseSummary,
+    windColumnSummary,
+    paintBreakdown,
     resolvedBracings,
+    resolvedTurboVents,
     categorySummaries,
     totalSteelKg,
     totalSteelTonnes,
@@ -1912,6 +2316,7 @@ export function calculateEstimation(rawInputs: ProjectInputs): EstimationResult 
     boltItems,
     costLines,
     steelSubtotal,
+    fabricationSubtotal,
     paintSubtotal,
     deckingSubtotal,
     claddingSubtotal,

@@ -96,53 +96,28 @@ export function renderTitleBlockSidebar(
   const anchorDia = inputs.anchorBoltDiaMm ?? 20;
   const anchorLen = inputs.anchorBoltLengthMm ?? 600;
   const stfThk = inputs.stiffenerThkMm ?? 10;
-  const rawNotes: Array<{ num: string; text: string }> = [
-    { num: '1.', text: 'ALL DIMENSIONS ARE IN MILLIMETER (mm) UNLESS NOTED.' },
-    {
-      num: '2.',
-      text: `ANCHOR BOLT (${inputs.anchorBoltsPerColumn}-M${anchorDia}×${anchorLen}mm) MUST BE SET STRAIGHT TO GIVEN DIMENSION WITH MAX 5mm TOLERANCE.`,
-    },
-    {
-      num: '3.',
-      text: 'HIGH STRENGTH BOLTS TO BE FREE FROM DEBRIS & LUBRICATED; TIGHTEN BY TURN-OF-NUT PER CODE.',
-    },
-    {
-      num: '4.',
-      text: 'STRUCTURAL ROLLED STEEL GRADE 250 N/mm², BUILT-UP PLATE GRADE 345 N/mm², PURLIN GRADE 345 N/mm².',
-    },
-    {
-      num: '5.',
-      text: `CONNECTION BOLT GRADE ${boltGrade} (HSFG), ANCHOR BOLT GRADE 4.6 / ASTM F1554, STRUT TUBE 310 N/mm².`,
-    },
-    {
-      num: '6.',
-      text: 'WELDS: PLATE THK UPTO 20mm: 6mm FILLET; 25-32mm: 8mm FILLET; BUILT-UP WEBS/FLANGES BY AUTOMATIC SAW FULL PENETRATION.',
-    },
-    {
-      num: '7.',
-      text: `SECONDARY MEMBERS (Z PURLINS ${inputs.purlinProfile} & GIRTS ${inputs.girtProfile}) ROLL FORMED FROM HR/CR COILS.`,
-    },
-    {
-      num: '8.',
-      text: `RAFTER CHAIN: ${res.rafterChain.sequenceLabel} · STIFFENERS: ${stfThk}mm THK.`,
-    },
-    {
-      num: '9.',
-      text: `FLANGE BRACING: ${res.flangeBracing.profile} (${res.flangeBracing.totalQty} NOS) · SAG RODS: Ø${inputs.sagRodDiaMm ?? 12}mm.`,
-    },
-    {
-      num: '10.',
-      text: `NET STEEL: ${res.totalSteelTonnes.toFixed(2)} MT (${res.totalSteelKg.toLocaleString('en-IN')} kg) · GROSS W/ WASTAGE: ${res.grossBilledSteelTonnes.toFixed(2)} MT.`,
-    },
-    {
-      num: '11.',
-      text: `ALL FABRICATION TOLERANCE SHALL COMPLY WITH IS:7215; ERECTION & DESIGN PER ${inputs.designCode} / IS:800.`,
-    },
-    {
-      num: '12.',
-      text: 'ONUS OF CONSTRUCTION SAFETY & SITE LEVEL VERIFICATION LIES WITH THE CONTRACTOR.',
-    },
+  const defaultNotes: string[] = [
+    'ALL DIMENSIONS ARE IN MILLIMETER (mm) UNLESS NOTED.',
+    `ANCHOR BOLT (${inputs.anchorBoltsPerColumn}-M${anchorDia}×${anchorLen}mm) MUST BE SET STRAIGHT TO GIVEN DIMENSION WITH MAX 5mm TOLERANCE.`,
+    'HIGH STRENGTH BOLTS TO BE FREE FROM DEBRIS & LUBRICATED; TIGHTEN BY TURN-OF-NUT PER CODE.',
+    'STRUCTURAL ROLLED STEEL GRADE 250 N/mm², BUILT-UP PLATE GRADE 345 N/mm², PURLIN GRADE 345 N/mm².',
+    `CONNECTION BOLT GRADE ${boltGrade} (HSFG), ANCHOR BOLT GRADE 4.6 / ASTM F1554, STRUT TUBE 310 N/mm².`,
+    'WELDS: PLATE THK UPTO 20mm: 6mm FILLET; 25-32mm: 8mm FILLET; BUILT-UP WEBS/FLANGES BY AUTOMATIC SAW FULL PENETRATION.',
+    `SECONDARY MEMBERS (Z PURLINS ${inputs.purlinProfile} & GIRTS ${inputs.girtProfile}) ROLL FORMED FROM HR/CR COILS.`,
+    `RAFTER CHAIN: ${res.rafterChain.sequenceLabel} · KNEE: ${res.rafterChain.kneeJointType === 'top_mount' ? 'TOP MOUNT' : 'SIDE MOUNT'} · STIFFENERS: ${stfThk}mm THK.`,
+    `FLANGE BRACING: ${res.flangeBracing.profile} (${res.flangeBracing.totalQty} NOS) · SAG RODS: Ø${inputs.sagRodDiaMm ?? 12}mm.`,
+    `NET STEEL: ${res.totalSteelTonnes.toFixed(2)} MT (${res.totalSteelKg.toLocaleString('en-IN')} kg) · GROSS W/ WASTAGE: ${res.grossBilledSteelTonnes.toFixed(2)} MT.`,
+    `ALL FABRICATION TOLERANCE SHALL COMPLY WITH IS:7215; ERECTION & DESIGN PER ${inputs.designCode} / IS:800.`,
+    'ONUS OF CONSTRUCTION SAFETY & SITE LEVEL VERIFICATION LIES WITH THE CONTRACTOR.',
   ];
+  const noteSource =
+    inputs.customGeneralNotes && inputs.customGeneralNotes.some((n) => n.trim().length > 0)
+      ? inputs.customGeneralNotes.filter((n) => n.trim().length > 0)
+      : defaultNotes;
+  const rawNotes: Array<{ num: string; text: string }> = noteSource.map((text, idx) => ({
+    num: `${idx + 1}.`,
+    text: text.trim(),
+  }));
 
   let ny = ty + notesHeaderH + 14;
   const maxYNotes = notesEndY - 8;

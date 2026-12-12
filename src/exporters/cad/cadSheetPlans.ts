@@ -120,20 +120,24 @@ export function renderVerticalPlanPanel(
   }
 
   if (mode === 'bracing_plan') {
-    // Tie Beams / Eave Struts (Vertical Lines along eaves, ridge & intermediate strut lines)
-    const strutLines = Math.max(4, 2 + res.interiorColumnLines + 2);
-    for (let s = 0; s < strutLines; s++) {
-      const tx = sx + (s / (strutLines - 1)) * drawW;
-      els.push(`<line x1="${tx}" y1="${sy}" x2="${tx}" y2="${sy + drawH}" stroke="${pal.girt}" stroke-width="1.5"/>`);
-      if (s > 0 && s < strutLines - 1) {
-        els.push(
-          `<text x="${tx - 3}" y="${sy + drawH * 0.45}" text-anchor="middle" fill="${pal.ink}" font-size="5.6" font-weight="700" font-family="${CAD_FONT}" transform="rotate(-90 ${tx - 3} ${sy + drawH * 0.45})">${esc(inputs.eaveStrutProfile)}</text>`
-        );
+    // Tie Beams / Eave Struts (Only if includeTieBeams is enabled!)
+    const includeTie = Boolean(inputs.includeTieBeams ?? true);
+    if (includeTie) {
+      const interTie = Math.max(0, Math.min(6, Math.round(inputs.intermediateTieBeamLines ?? 2)));
+      const strutLines = Math.max(2, 2 + res.interiorColumnLines + interTie);
+      for (let s = 0; s < strutLines; s++) {
+        const tx = sx + (s / (strutLines - 1)) * drawW;
+        els.push(`<line x1="${tx}" y1="${sy}" x2="${tx}" y2="${sy + drawH}" stroke="${pal.girt}" stroke-width="1.5"/>`);
+        if (s > 0 && s < strutLines - 1) {
+          els.push(
+            `<text x="${tx - 3}" y="${sy + drawH * 0.45}" text-anchor="middle" fill="${pal.ink}" font-size="5.6" font-weight="700" font-family="${CAD_FONT}" transform="rotate(-90 ${tx - 3} ${sy + drawH * 0.45})">TIE BEAM ${esc(inputs.eaveStrutProfile)}</text>`
+          );
+        }
       }
     }
 
     // X-Bracing Bays (Roof + Wall)
-    const segs = Math.max(2, strutLines - 1);
+    const segs = Math.max(2, Math.round(W / 6));
     for (let idx = 0; idx < res.resolvedBracings.length; idx++) {
       const br = res.resolvedBracings[idx];
       const bi = Math.min(bays, Math.max(1, br.bayIndex)) - 1;
@@ -164,7 +168,44 @@ export function renderVerticalPlanPanel(
       }
     }
 
-    els.push(cadUnderlinedTitle(ox + w / 2, oy + h - 12, 'RAFTER, TIE BEAM & BRACING LAYOUT', pal, 9.5));
+    // Wind Columns & Staircases in Vertical Plan
+    if (res.windColumnSummary.enabled && res.windColumnSummary.perGableCount > 0) {
+      const wcN = res.windColumnSummary.perGableCount;
+      for (const gy of [sy, sy + drawH]) {
+        for (let wIdx = 1; wIdx <= wcN; wIdx++) {
+          const wx = sx + ((wIdx / (wcN + 1)) * mainW / W) * drawW;
+          els.push(`<rect x="${wx - 3}" y="${gy - 3}" width="6" height="6" fill="${pal.accent}" stroke="${pal.heavy}" stroke-width="0.8"/>`);
+        }
+      }
+    }
+    if (res.staircaseSummary.enabled) {
+      for (const st of inputs.staircases ?? []) {
+        const bi = Math.min(bays, Math.max(1, st.bayIndex)) - 1;
+        const cy = sy + drawH - ((bi + 0.5) / bays) * drawH;
+        const cx =
+          st.position === 'left_bay' || st.position === 'front_left'
+            ? sx + drawW * 0.16
+            : st.position === 'right_bay' || st.position === 'rear_right'
+            ? sx + drawW * 0.84
+            : sx + drawW * 0.5;
+        const sw = Math.max(14, st.stairWidthM * scale * 1.4);
+        const sl = Math.max(18, res.baySpacingM * scale * 0.65);
+        els.push(`<rect x="${cx - sw / 2}" y="${cy - sl / 2}" width="${sw}" height="${sl}" fill="${pal.shutter}" fill-opacity="0.16" stroke="${pal.shutter}" stroke-width="1.1"/>`);
+        for (let t = 1; t <= 6; t++) {
+          const ty = cy - sl / 2 + (t / 7) * sl;
+          els.push(`<line x1="${cx - sw / 2}" y1="${ty}" x2="${cx + sw / 2}" y2="${ty}" stroke="${pal.shutter}" stroke-width="0.65"/>`);
+        }
+        els.push(`<text x="${cx}" y="${cy + 3}" text-anchor="middle" fill="${pal.shutter}" font-size="5.5" font-weight="800" font-family="${CAD_FONT}">${esc(st.label)} (${st.stepsPerFloor}T)</text>`);
+      }
+    }
+
+    const planTitle =
+      inputs.buildingType === 'decking' && !inputs.includeRoofCladding
+        ? 'DECKING FLOOR BEAMS, STAIRCASE & BRACING PLAN'
+        : Boolean(inputs.includeTieBeams ?? true)
+        ? 'RAFTER, TIE BEAM & BRACING LAYOUT'
+        : 'RAFTER & X-BRACING LAYOUT (NO TIE BEAM)';
+    els.push(cadUnderlinedTitle(ox + w / 2, oy + h - 12, planTitle, pal, 9.5));
   } else {
     // PURLIN & SAG ROD LAYOUT (Vertical Z-Purlins + Horizontal Sag Rods + Lap Dimensions on Right)
     const purlinLines = Math.max(6, Math.ceil(W / Math.max(0.9, inputs.purlinSpacingM)));
@@ -305,8 +346,9 @@ function renderSingleWallElevation(
     }
   }
 
-  // Wall Girts + Lap Marks + Sag Rods
-  if (inputs.includeWallCladding) {
+  // Wall Girts + Lap Marks + Sag Rods (Visible independently of cladding toggle!)
+  const showWallGirts = Boolean(inputs.includeWallGirts ?? inputs.includeWallCladding) && inputs.buildingType !== 'decking';
+  if (showWallGirts) {
     const sheetStartY = baseY - dadoHpx;
     const sheetSpanPx = drawH - dadoHpx;
     const sagRows = inputs.sagRodRowsPerBay ?? 2;
@@ -365,6 +407,18 @@ function renderSingleWallElevation(
       els.push(`<polygon points="${cx - sw / 2 - 4},${topShY - 5} ${cx + sw / 2 + 4},${topShY - 5} ${cx + sw / 2 + 6},${topShY} ${cx - sw / 2 - 6},${topShY}" fill="${pal.shutter}" fill-opacity="0.45" stroke="${pal.heavy}" stroke-width="0.8"/>`);
     }
     els.push(`<text x="${cx}" y="${topShY - 6}" text-anchor="middle" fill="${pal.shutter}" font-size="6" font-weight="800" font-family="${CAD_FONT}">${esc(sh.label)} (${sh.widthM}×${sh.heightM}m)</text>`);
+  }
+
+  // Staircases shown on Side Wall Elevation (in Decking & Multi-Storey)
+  if (res.staircaseSummary.enabled) {
+    for (const st of inputs.staircases ?? []) {
+      const bayIdx = Math.min(bays, Math.max(1, st.bayIndex)) - 1;
+      const visualBi = reversedGrids ? bays - 1 - bayIdx : bayIdx;
+      const x1 = startX + ((visualBi + 0.15) / bays) * drawW;
+      const x2 = startX + ((visualBi + 0.85) / bays) * drawW;
+      els.push(`<polyline points="${x1},${baseY} ${x2},${(baseY + topY) / 2} ${x1},${topY}" fill="none" stroke="${pal.shutter}" stroke-width="1.5" stroke-dasharray="4 2"/>`);
+      els.push(`<text x="${(x1 + x2) / 2}" y="${(baseY + topY) / 2 - 4}" text-anchor="middle" fill="${pal.shutter}" font-size="5.6" font-weight="800" font-family="${CAD_FONT}">${esc(st.label)} (${st.stepsPerFloor} STEPS/FL)</text>`);
+    }
   }
 
   els.push(cadDimV(startX - 20, baseY, topY, `${Math.round(H * 1000)}`, pal, { side: 'left', fontSize: 6.4 }));
@@ -442,11 +496,26 @@ export function renderPlanViewport(
     }
   }
 
-  if (mode === 'gad_roof' && inputs.includeRoofCladding) {
+  const isDeckNoRoof = inputs.buildingType === 'decking' && !inputs.includeRoofCladding;
+  if (mode === 'gad_roof' && !isDeckNoRoof && inputs.includeRoofCladding) {
     els.push(`<rect x="${startX}" y="${startY}" width="${drawW}" height="${drawH}" fill="${inputs.roofSheetColor}" fill-opacity="${pal.theme === 'print' ? '0.07' : '0.18'}" stroke="none"/>`);
     const ribStep = Math.max(5, 0.45 * scale);
     for (let rx = startX + ribStep; rx < startX + drawW; rx += ribStep) {
       els.push(`<line x1="${rx.toFixed(1)}" y1="${startY}" x2="${rx.toFixed(1)}" y2="${startY + drawH}" stroke="${pal.grid}" stroke-opacity="0.22" stroke-width="0.45"/>`);
+    }
+    // Polycarbonate Skylight Sheets on GAD Plan (Only when enabled!)
+    if ((inputs.includeSkylights ?? true) && inputs.skylightCount > 0) {
+      const skyN = Math.min(24, inputs.skylightCount);
+      const align = inputs.skylightAlignment ?? 'staggered';
+      const skySide = inputs.skylightSide ?? 'both_slopes';
+      for (let s = 0; s < skyN; s++) {
+        const sx = startX + ((s + 0.5) / skyN) * drawW;
+        const sideSign =
+          skySide === 'left_slope' ? -1 : skySide === 'right_slope' ? 1 : s % 2 === 0 ? -1 : 1;
+        const distFrac = align === 'eave_line' ? 0.38 : align === 'ridge_line' ? 0.14 : 0.25;
+        const sy = startY + ((0.5 + sideSign * distFrac) * mainW / W) * drawH;
+        els.push(`<rect x="${sx - 5}" y="${sy - 3}" width="10" height="6" fill="#38bdf8" fill-opacity="0.45" stroke="#0284c7" stroke-width="0.75"/>`);
+      }
     }
   }
 
@@ -500,21 +569,45 @@ export function renderPlanViewport(
     }
   }
 
-  if (inputs.turboVentCount > 0) {
-    const tvCount = Math.min(24, inputs.turboVentCount);
-    const tvPlace = inputs.turboVentPlacement ?? 'ridge';
-    const bStart = Math.max(1, Math.min(bays, inputs.turboVentStartBay ?? 1));
-    const bEnd = Math.max(bStart, Math.min(bays, inputs.turboVentEndBay ?? bays));
-    const xMinPx = startX + ((bStart - 1) / bays) * drawW;
-    const xMaxPx = startX + (bEnd / bays) * drawW;
-    for (let v = 0; v < tvCount; v++) {
-      const tx = xMinPx + ((v + 0.5) / tvCount) * Math.max(10, xMaxPx - xMinPx);
+  if (res.resolvedTurboVents.length > 0 && !isDeckNoRoof) {
+    for (const tv of res.resolvedTurboVents.slice(0, 32)) {
+      const bi = Math.min(bays, Math.max(1, tv.bayIndex)) - 1;
+      const bayFrac = Math.min(0.9, Math.max(0.1, (tv.bayOffsetPct ?? 50) / 100));
+      const tx = startX + ((bi + bayFrac) / bays) * drawW;
+      const slopeFrac = Math.min(0.92, Math.max(0.15, (tv.slopeOffsetPct ?? 55) / 100));
       let yFrac = 0.5;
-      if (tvPlace === 'left_slope') yFrac = 0.3;
-      else if (tvPlace === 'right_slope') yFrac = 0.7;
-      else if (tvPlace === 'both_slopes') yFrac = v % 2 === 0 ? 0.3 : 0.7;
+      if (tv.placement === 'left_slope') yFrac = 0.5 - 0.5 * (1 - slopeFrac * 0.85);
+      else if (tv.placement === 'right_slope') yFrac = 0.5 + 0.5 * (1 - slopeFrac * 0.85);
       const ty = startY + ((yFrac * mainW) / W) * drawH;
       els.push(`<circle cx="${tx}" cy="${ty}" r="4.5" fill="${pal.monitor}" fill-opacity="0.28" stroke="${pal.monitor}" stroke-width="1.1"/>`);
+      els.push(`<text x="${tx}" y="${ty - 6}" text-anchor="middle" fill="${pal.monitor}" font-size="4.8" font-weight="700" font-family="${CAD_FONT}">TV</text>`);
+    }
+  }
+
+  // Wind Columns & Staircases on GAD Plan
+  if (res.windColumnSummary.enabled && res.windColumnSummary.perGableCount > 0) {
+    const wcN = res.windColumnSummary.perGableCount;
+    for (const wx of [startX, startX + drawW]) {
+      for (let wIdx = 1; wIdx <= wcN; wIdx++) {
+        const wy = startY + ((wIdx / (wcN + 1)) * mainW / W) * drawH;
+        els.push(`<rect x="${wx - 3}" y="${wy - 3}" width="6" height="6" fill="${pal.accent}" stroke="${pal.heavy}" stroke-width="0.8"/>`);
+      }
+    }
+  }
+  if (res.staircaseSummary.enabled) {
+    for (const st of inputs.staircases ?? []) {
+      const bi = Math.min(bays, Math.max(1, st.bayIndex)) - 1;
+      const cx = startX + ((bi + 0.5) / bays) * drawW;
+      const cy =
+        st.position === 'left_bay' || st.position === 'front_left'
+          ? startY + drawH * 0.18
+          : st.position === 'right_bay' || st.position === 'rear_right'
+          ? startY + drawH * 0.82
+          : startY + drawH * 0.5;
+      const sw = Math.max(16, res.baySpacingM * scale * 0.6);
+      const sh = Math.max(12, st.stairWidthM * scale * 1.3);
+      els.push(`<rect x="${cx - sw / 2}" y="${cy - sh / 2}" width="${sw}" height="${sh}" fill="${pal.shutter}" fill-opacity="0.2" stroke="${pal.shutter}" stroke-width="1.1"/>`);
+      els.push(`<text x="${cx}" y="${cy + 3}" text-anchor="middle" fill="${pal.shutter}" font-size="5.4" font-weight="800" font-family="${CAD_FONT}">${esc(st.label)} (${st.stepsPerFloor}T)</text>`);
     }
   }
 
@@ -547,7 +640,10 @@ export function renderPlanViewport(
 
   els.push(cadDimH(startX, startX + drawW, startY + drawH + 34, `${Math.round(L * 1000)} C/C OF STEEL COLUMN (${bays} BAYS @ ${bayMm}mm)`, pal, { fontSize: compact ? 6.8 : 7.4 }));
   els.push(cadDimV(startX + drawW + 34, startY, startY + drawH, `${Math.round(W * 1000)} C/C`, pal, { side: 'right', fontSize: compact ? 6.8 : 7.4 }));
-  els.push(cadUnderlinedTitle(ox + boxW / 2, oy + boxH - (compact ? 9 : 12), `ROOF FRAMING & X-BRACING PLAN (${W}m × ${L}m)`, pal, compact ? 8.5 : 9.8));
+  const gadPlanTitle = isDeckNoRoof
+    ? `COMPOSITE DECKING FLOOR & STAIRCASE PLAN (${W}m × ${L}m)`
+    : `ROOF FRAMING & X-BRACING PLAN (${W}m × ${L}m)`;
+  els.push(cadUnderlinedTitle(ox + boxW / 2, oy + boxH - (compact ? 9 : 12), gadPlanTitle, pal, compact ? 8.5 : 9.8));
 
   return els.join('\n');
 }

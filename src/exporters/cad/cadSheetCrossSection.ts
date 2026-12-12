@@ -70,9 +70,11 @@ export function renderCrossSectionViewport(
   const ft = inputs.frameType;
   const isMono = isMonoSlopeFrame(ft);
   const isCurve = isCurveRoofFrame(ft);
-  const isMultiGable = ft === 'multi_gable';
-  const isLeanTo = ft === 'lean_to';
-  const isEotCrane = ft === 'eot_crane';
+  const isMultiGable = ft === 'multi_gable' && inputs.buildingType !== 'decking';
+  const isLeanTo = ft === 'lean_to' && inputs.buildingType !== 'decking';
+  const isEotCrane = ft === 'eot_crane' && inputs.buildingType !== 'decking';
+  const isDeckNoRoof = inputs.buildingType === 'decking' && !inputs.includeRoofCladding;
+  const singleSide = Boolean(inputs.cadSingleSideLabels ?? true);
 
   const padLeft = compact ? 74 : 138;
   const padRight = compact ? 74 : 138;
@@ -223,8 +225,9 @@ export function renderCrossSectionViewport(
     }
   }
 
-  // Wall Girts & Girt Spacing Chain
-  if (inputs.includeWallCladding) {
+  // Wall Girts & Girt Spacing Chain (Visible independently of cladding toggle!)
+  const showWallGirts = Boolean(inputs.includeWallGirts ?? inputs.includeWallCladding) && inputs.buildingType !== 'decking';
+  if (showWallGirts) {
     const sheetStartY = baseY - dadoHpx;
     const sheetSpanPx = baseY - eaveY - dadoHpx;
     const girtYs: number[] = [];
@@ -236,14 +239,23 @@ export function renderCrossSectionViewport(
     }
     if (!compact && girtYs.length >= 1) {
       els.push(cadLeader(startX - 4.5, girtYs[0], startX - 44, girtYs[0] + 6, -24, ['WALL GIRT', `${inputs.girtProfile} (TYP)`], pal, { fontSize: 6 }));
-      els.push(cadLeader(mainRightX + 4.5, girtYs[0], mainRightX + 44, girtYs[0] + 6, 24, ['WALL GIRT', `${inputs.girtProfile} (TYP)`], pal, { fontSize: 6 }));
+      if (!singleSide) {
+        els.push(cadLeader(mainRightX + 4.5, girtYs[0], mainRightX + 44, girtYs[0] + 6, 24, ['WALL GIRT', `${inputs.girtProfile} (TYP)`], pal, { fontSize: 6 }));
+      }
       els.push(cadDimV(startX - 18, eaveY, baseY - dadoHpx, 'GIRT SPACING', pal, { side: 'left', fontSize: 5.8 }));
     }
   }
 
-  // Rafters + Purlins + Roof Panel + Purlin Spacing Chain
+  // Rafters + Purlins + Roof Panel + Purlin Spacing Chain (Skipped if Decking Mode without Roof!)
   const rafD1 = Math.max(7, (inputs.rafWebDepthStartMm / 1000) * scale);
   const rafD2 = Math.max(5.5, (inputs.rafWebDepthEndMm / 1000) * scale);
+  const r2D1 = Math.max(5.5, ((inputs.raf2WebDepthStartMm ?? inputs.rafWebDepthEndMm) / 1000) * scale);
+  const r2D2 =
+    (inputs.raf2ProfileType ?? 'equal') === 'equal'
+      ? r2D1
+      : Math.max(5.0, ((inputs.raf2WebDepthEndMm ?? inputs.rafWebDepthEndMm) / 1000) * scale);
+  const crEndD = Math.max(5.0, ((inputs.centerRafterWebDepthEndMm ?? inputs.rafWebDepthEndMm) / 1000) * scale);
+  const kneeType = res.rafterChain.kneeJointType;
   const midX = startX + mainDrawW / 2;
 
   const drawRoofPurlins = (x1: number, y1: number, x2: number, y2: number, showLeaders = false) => {
@@ -263,7 +275,11 @@ export function renderCrossSectionViewport(
     }
   };
 
-  if (isCurve) {
+  if (isDeckNoRoof) {
+    // Open Decking Frame Top Girder (No pitched roof)
+    els.push(`<rect x="${startX}" y="${eaveY}" width="${mainDrawW}" height="${Math.max(5, rafD2 * 0.65)}" fill="${pal.rafterFill}" fill-opacity="0.35" stroke="${pal.heavy}" stroke-width="1.5"/>`);
+    els.push(`<text x="${midX}" y="${eaveY - 8}" text-anchor="middle" fill="${pal.ink}" font-size="6.8" font-weight="800" font-family="${CAD_FONT}">OPEN COMPOSITE DECKING FRAME (NO PITCHED ROOF)</text>`);
+  } else if (isCurve) {
     const segs = 18;
     const topPts: string[] = [];
     const botPts: string[] = [];
@@ -294,21 +310,59 @@ export function renderCrossSectionViewport(
     els.push(`<polygon points="${startX},${eaveY} ${mainRightX},${ridgeY} ${mainRightX},${ridgeY + rafD2} ${startX},${eaveY + rafD1}" fill="${pal.rafterFill}" fill-opacity="0.3" stroke="${pal.heavy}" stroke-width="1.6"/>`);
     drawRoofPurlins(startX, eaveY, mainRightX, ridgeY, true);
   } else {
-    els.push(`<polygon points="${startX},${eaveY} ${midX},${ridgeY} ${midX},${ridgeY + rafD2} ${startX},${eaveY + rafD1}" fill="${pal.rafterFill}" fill-opacity="0.3" stroke="${pal.rafter}" stroke-width="1.1"/>`);
-    els.push(`<polygon points="${midX},${ridgeY} ${mainRightX},${eaveY} ${mainRightX},${eaveY + rafD1} ${midX},${ridgeY + rafD2}" fill="${pal.rafterFill}" fill-opacity="0.3" stroke="${pal.rafter}" stroke-width="1.1"/>`);
-    els.push(`<line x1="${startX}" y1="${eaveY}" x2="${midX}" y2="${ridgeY}" stroke="${pal.heavy}" stroke-width="2"/>`);
-    els.push(`<line x1="${startX}" y1="${eaveY + rafD1}" x2="${midX}" y2="${ridgeY + rafD2}" stroke="${pal.heavy}" stroke-width="1.8"/>`);
-    els.push(`<line x1="${midX}" y1="${ridgeY}" x2="${mainRightX}" y2="${eaveY}" stroke="${pal.heavy}" stroke-width="2"/>`);
-    els.push(`<line x1="${midX}" y1="${ridgeY + rafD2}" x2="${mainRightX}" y2="${eaveY + rafD1}" stroke="${pal.heavy}" stroke-width="1.8"/>`);
+    // Segmented Portal Rafter: R1 (Taper) -> R2 (Equal or Taper) -> Center Rafter (Taper) + Knee Joint (Side/Top Mount)
+    const partsPerSide = res.rafterChain.partsPerSide;
+    const hasCenterRaf = res.rafterChain.includeCenterRafter;
+    const centerHalfPx = hasCenterRaf ? (res.rafterChain.centerRafterSpanM / 2) * scale : 0;
+    const crLeftX = midX - centerHalfPx;
+    const crRightX = midX + centerHalfPx;
+    const crTopY = hasCenterRaf ? ridgeY + (centerHalfPx / (mainDrawW / 2)) * (eaveY - ridgeY) : ridgeY;
+    const totalSideLenM = Math.max(0.1, res.rafterChain.sidePartLengthsM.reduce((a, b) => a + b, 0));
+
+    const drawSideSegments = (xEave: number, xInner: number, yInner: number) => {
+      let accFrac = 0;
+      for (let p = 0; p < partsPerSide; p++) {
+        const segLenM = res.rafterChain.sidePartLengthsM[p] ?? totalSideLenM / partsPerSide;
+        const t1 = accFrac;
+        const t2 = Math.min(1, accFrac + segLenM / totalSideLenM);
+        accFrac = t2;
+        const x1 = xEave + t1 * (xInner - xEave);
+        const y1 = eaveY + t1 * (yInner - eaveY);
+        const x2 = xEave + t2 * (xInner - xEave);
+        const y2 = eaveY + t2 * (yInner - eaveY);
+        const d1 = p === 1 ? r2D1 : rafD1;
+        const d2 = p === 1 ? r2D2 : rafD2;
+        els.push(`<polygon points="${x1},${y1} ${x2},${y2} ${x2},${y2 + d2} ${x1},${y1 + d1}" fill="${pal.rafterFill}" fill-opacity="0.32" stroke="${pal.rafter}" stroke-width="1.1"/>`);
+        els.push(`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${pal.heavy}" stroke-width="2"/>`);
+        els.push(`<line x1="${x1}" y1="${y1 + d1}" x2="${x2}" y2="${y2 + d2}" stroke="${pal.heavy}" stroke-width="1.8"/>`);
+        if (!compact && xEave < midX) {
+          const mx = (x1 + x2) / 2;
+          const my = (y1 + y2) / 2;
+          const shapeTag = p === 1 ? ((inputs.raf2ProfileType ?? 'equal') === 'equal' ? 'EQUAL' : 'TAPER') : 'TAPER';
+          els.push(`<text x="${mx}" y="${my + (d1 + d2) / 4 + 3}" text-anchor="middle" fill="${pal.ink}" font-size="5.6" font-weight="800" font-family="${CAD_FONT}">R${p + 1} (${segLenM.toFixed(2)}m ${shapeTag})</text>`);
+        }
+      }
+    };
+
+    drawSideSegments(startX, crLeftX, crTopY);
+    drawSideSegments(mainRightX, crRightX, crTopY);
+    if (hasCenterRaf) {
+      els.push(`<polygon points="${crLeftX},${crTopY} ${midX},${ridgeY} ${midX},${ridgeY + crEndD} ${crLeftX},${crTopY + r2D2}" fill="${pal.rafterFill}" fill-opacity="0.38" stroke="${pal.heavy}" stroke-width="1.4"/>`);
+      els.push(`<polygon points="${midX},${ridgeY} ${crRightX},${crTopY} ${crRightX},${crTopY + r2D2} ${midX},${ridgeY + crEndD}" fill="${pal.rafterFill}" fill-opacity="0.38" stroke="${pal.heavy}" stroke-width="1.4"/>`);
+      if (!compact) {
+        els.push(`<text x="${midX}" y="${ridgeY + crEndD / 2 + 4}" text-anchor="middle" fill="${pal.ink}" font-size="5.5" font-weight="800" font-family="${CAD_FONT}">CR (${res.rafterChain.centerSlopeLenM.toFixed(2)}m)</text>`);
+      }
+    }
+
     drawRoofPurlins(startX, eaveY, midX, ridgeY, true);
     drawRoofPurlins(midX, ridgeY, mainRightX, eaveY, false);
 
-    els.push(`<line x1="${midX}" y1="${ridgeY - 36}" x2="${midX}" y2="${ridgeY + rafD2 + 20}" stroke="${pal.grid}" stroke-width="0.8" stroke-dasharray="9 3 2 3"/>`);
-    els.push(`<text x="${midX + 4}" y="${ridgeY - 28}" fill="${pal.ink}" font-size="6.2" font-weight="700" font-family="${CAD_FONT}">C/L OF RIDGE</text>`);
+    els.push(`<line x1="${midX}" y1="${ridgeY - 36}" x2="${midX}" y2="${ridgeY + crEndD + 20}" stroke="${pal.grid}" stroke-width="0.8" stroke-dasharray="9 3 2 3"/>`);
+    els.push(`<text x="${midX + 4}" y="${ridgeY - 28}" fill="${pal.ink}" font-size="6.2" font-weight="700" font-family="${CAD_FONT}">C/L OF RIDGE (${kneeType === 'top_mount' ? 'TOP MOUNT KNEE' : 'SIDE MOUNT KNEE'})</text>`);
     if (inputs.includeRoofCladding) {
       els.push(`<path d="${corrugatedPath(startX, eaveY - 4, midX, ridgeY - 4, 2.2, Math.max(5, 0.25 * scale))}" fill="none" stroke="${pal.ink}" stroke-width="1.2"/>`);
       els.push(`<path d="${corrugatedPath(midX, ridgeY - 4, mainRightX, eaveY - 4, 2.2, Math.max(5, 0.25 * scale))}" fill="none" stroke="${pal.ink}" stroke-width="1.2"/>`);
-      if (!compact) {
+      if (!compact && !singleSide) {
         els.push(cadLeader(midX + mainDrawW * 0.14, (ridgeY + eaveY) / 2 - 14, midX + mainDrawW * 0.18, ridgeY - 32, 20, ['ROOF PANEL', `${inputs.sheetSpec.slice(0, 22)}`], pal, { fontSize: 6 }));
       }
     }
@@ -322,7 +376,7 @@ export function renderCrossSectionViewport(
       const lx = (startX + midX) / 2;
       const ly = (eaveY + ridgeY) / 2 + spOffset - 3.5;
       els.push(
-        `<text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="middle" fill="${pal.dim}" font-size="6.1" font-weight="700" font-family="${CAD_FONT}" transform="rotate(${slopeAng.toFixed(1)} ${lx.toFixed(1)} ${ly.toFixed(1)})">PURLIN SPACING 100+${pCount - 1}@${spMm}+BAL.</text>`
+        `<text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="middle" fill="${pal.dim}" font-size="6.1" font-weight="700" font-family="${CAD_FONT}" transform="rotate(${slopeAng.toFixed(1)} ${lx.toFixed(1)} ${ly.toFixed(1)})">RAFTER L=${res.rafterChain.totalRafterLengthPerSideM.toFixed(2)}m · PURLIN 100+${pCount - 1}@${spMm}+BAL.</text>`
       );
     }
   }
@@ -382,8 +436,49 @@ export function renderCrossSectionViewport(
     }
   }
 
+  // Gable End Wind Columns shown in Elevation Reference (Dashed Centerlines + Section Callout)
+  if (res.windColumnSummary.enabled && res.windColumnSummary.perGableCount > 0) {
+    const wcCount = res.windColumnSummary.perGableCount;
+    for (let w = 1; w <= wcCount; w++) {
+      const wxM = (w / (wcCount + 1)) * mainW;
+      const wx = startX + wxM * scale;
+      const wy = baseY - roofHeightAtX(wxM, inputs, res) * scale;
+      els.push(`<line x1="${wx - 2.5}" y1="${baseY}" x2="${wx - 2.5}" y2="${wy}" stroke="${pal.accent}" stroke-width="1.1" stroke-dasharray="5 3"/>`);
+      els.push(`<line x1="${wx + 2.5}" y1="${baseY}" x2="${wx + 2.5}" y2="${wy}" stroke="${pal.accent}" stroke-width="1.1" stroke-dasharray="5 3"/>`);
+      drawPedestal(wx);
+      if (w === 1 && !compact) {
+        els.push(cadLeader(wx, (baseY + wy) / 2 + 24, wx + 28, baseY - 46, 22, [`WIND COL (${res.windColumnSummary.section})`, `${wcCount} NOS @ BOTH GABLES (${res.windColumnSummary.boltsPerCol}-M${res.windColumnSummary.boltDiaMm})`], pal, { fontSize: 5.7, color: pal.accent }));
+      }
+    }
+  }
+
+  // Steel Staircase Section Schematic (in Decking & Multi-Storey Modes)
+  if (res.staircaseSummary.enabled) {
+    const levelsSt =
+      inputs.buildingType === 'multistorey'
+        ? Math.max(1, inputs.floorCount - 1)
+        : Math.max(1, Math.min(8, Math.round(inputs.mezzanineLevels || 1)));
+    const stH =
+      inputs.buildingType === 'multistorey'
+        ? inputs.eaveHeight
+        : isDeckMode && levelsSt === 1
+        ? Math.min(H - 1.0, Math.max(2.4, inputs.deckingElevationM ?? 3.6))
+        : Math.min((H - 1.2) / (levelsSt + 0.5), 3.3);
+    const sxSt = midX - 24;
+    for (let lv = 0; lv < levelsSt; lv++) {
+      const y0 = baseY - lv * stH * scale;
+      const y1 = baseY - (lv + 1) * stH * scale;
+      const yM = (y0 + y1) / 2;
+      els.push(`<polyline points="${sxSt},${y0} ${sxSt + 48},${yM} ${sxSt},${y1}" fill="none" stroke="${pal.shutter}" stroke-width="1.8"/>`);
+      els.push(`<line x1="${sxSt + 42}" y1="${yM}" x2="${sxSt + 56}" y2="${yM}" stroke="${pal.shutter}" stroke-width="2"/>`);
+    }
+    if (!compact) {
+      els.push(`<text x="${sxSt + 24}" y="${baseY - levelsSt * stH * scale - 6}" text-anchor="middle" fill="${pal.shutter}" font-size="6.1" font-weight="800" font-family="${CAD_FONT}">STAIR (${res.staircaseSummary.totalSteps} STEPS · ${res.staircaseSummary.totalSteelKg}kg)</text>`);
+    }
+  }
+
   // Gutters & Down-Take Pipes
-  if (inputs.includeRoofCladding && inputs.gutterLeft) {
+  if (!isDeckNoRoof && inputs.includeRoofCladding && inputs.gutterLeft) {
     els.push(`<rect x="${startX - 8}" y="${eaveY - 5}" width="7" height="6" fill="${pal.accent}" fill-opacity="0.45" stroke="${pal.heavy}" stroke-width="0.9"/>`);
     els.push(`<line x1="${startX - 4.5}" y1="${eaveY + 1}" x2="${startX - 4.5}" y2="${baseY}" stroke="${pal.accent}" stroke-width="1.2" stroke-dasharray="3 2"/>`);
     if (!compact) {
@@ -391,35 +486,41 @@ export function renderCrossSectionViewport(
       els.push(cadLeader(startX - 4.5, eaveY + 28, startX - 30, eaveY + 24, -24, ['DOWN TAKE PIPE'], pal, { fontSize: 5.8 }));
     }
   }
-  if (inputs.includeRoofCladding && inputs.gutterRight) {
+  if (!isDeckNoRoof && inputs.includeRoofCladding && inputs.gutterRight) {
     const rightGutterX = isLeanTo ? startX + drawW : mainRightX;
     const rightGutterY = isLeanTo ? baseY - (inputs.leanToEaveHeightM || 4.2) * scale : mainRightTopY;
     els.push(`<rect x="${rightGutterX + 1}" y="${rightGutterY - 5}" width="7" height="6" fill="${pal.accent}" fill-opacity="0.45" stroke="${pal.heavy}" stroke-width="0.9"/>`);
     els.push(`<line x1="${rightGutterX + 4.5}" y1="${rightGutterY + 1}" x2="${rightGutterX + 4.5}" y2="${baseY}" stroke="${pal.accent}" stroke-width="1.2" stroke-dasharray="3 2"/>`);
-    if (!compact) {
+    if (!compact && !singleSide) {
       els.push(cadLeader(rightGutterX + 4.5, rightGutterY - 5, rightGutterX + 30, rightGutterY - 22, 24, ['EAVE GUTTER'], pal, { fontSize: 6 }));
       els.push(cadLeader(rightGutterX + 4.5, rightGutterY + 28, rightGutterX + 30, rightGutterY + 24, 24, ['DOWN TAKE PIPE'], pal, { fontSize: 5.8 }));
     }
   }
 
-  // Connection Plates + Rafter Segment Callouts (RAFTER SEG-1, SEG-2, SEG-3)
+  // Connection Plates + Rafter Segment Callouts (CP-1 Side/Top Mount, SP-1, SP-2, CP-2)
   const partsPerSide = res.rafterChain.partsPerSide;
   const hasCenterRaf = res.rafterChain.includeCenterRafter;
   const centerHalfPx = hasCenterRaf ? (res.rafterChain.centerRafterSpanM / 2) * scale : 0;
 
-  if (!isCurve && !isMultiGable && !isMono) {
+  if (!isDeckNoRoof && !isCurve && !isMultiGable && !isMono) {
     const crLeftX = midX - centerHalfPx;
     const crRightX = midX + centerHalfPx;
     const crTopY = hasCenterRaf ? ridgeY + (centerHalfPx / (mainDrawW / 2)) * (eaveY - ridgeY) : ridgeY;
 
-    const drawJointTag = (jx: number, jy: number, depthPx: number, label: string) => {
-      els.push(`<line x1="${jx}" y1="${jy - 3}" x2="${jx}" y2="${jy + depthPx + 4}" stroke="${pal.heavy}" stroke-width="2.4"/>`);
+    const drawJointTag = (jx: number, jy: number, depthPx: number, label: string, isTopCap = false) => {
+      if (isTopCap) {
+        els.push(`<rect x="${jx - 9}" y="${jy - 3}" width="18" height="4.5" fill="${pal.heavy}" stroke="${pal.ink}" stroke-width="0.7"/>`);
+      } else {
+        els.push(`<line x1="${jx}" y1="${jy - 3}" x2="${jx}" y2="${jy + depthPx + 4}" stroke="${pal.heavy}" stroke-width="2.6"/>`);
+        els.push(`<circle cx="${jx}" cy="${jy + 3}" r="1.4" fill="${pal.bracing}"/>`);
+        els.push(`<circle cx="${jx}" cy="${jy + depthPx - 3}" r="1.4" fill="${pal.bracing}"/>`);
+      }
       els.push(`<rect x="${jx - 13}" y="${jy + depthPx + 8}" width="26" height="10" fill="${pal.bg}" stroke="${pal.ink}" stroke-width="0.7"/>`);
       els.push(`<text x="${jx}" y="${jy + depthPx + 15.5}" text-anchor="middle" fill="${pal.ink}" font-size="6.3" font-weight="800" font-family="${CAD_FONT}">${esc(label)}</text>`);
     };
 
-    drawJointTag(startX + colW2 * 0.5, eaveY, rafD1, 'CP-1');
-    drawJointTag(mainRightX - colW2 * 0.5, eaveY, rafD1, 'CP-1');
+    drawJointTag(startX + colW2 * 0.5, eaveY, rafD1, 'CP-1', kneeType === 'top_mount');
+    drawJointTag(mainRightX - colW2 * 0.5, eaveY, rafD1, 'CP-1', kneeType === 'top_mount');
 
     if (inputs.includeWebStiffeners ?? true) {
       const rafStfN = Math.max(2, inputs.rafStiffenersPerSide ?? 4);
@@ -434,18 +535,20 @@ export function renderCrossSectionViewport(
       }
     }
 
-    for (let p = 1; p < partsPerSide; p++) {
-      const t = p / partsPerSide;
-      const sxL = startX + t * (crLeftX - startX);
-      const syL = eaveY + t * (crTopY - eaveY);
-      const sxR = mainRightX - t * (mainRightX - crRightX);
-      const sd = rafD1 + (rafD2 - rafD1) * t;
-      drawJointTag(sxL, syL, sd, `SP-${p}`);
-      drawJointTag(sxR, syL, sd, `SP-${p}`);
+    const totalSideLenM = Math.max(0.1, res.rafterChain.sidePartLengthsM.reduce((a, b) => a + b, 0));
+    let accF = 0;
+    for (let p = 0; p < partsPerSide - 1; p++) {
+      accF += (res.rafterChain.sidePartLengthsM[p] ?? totalSideLenM / partsPerSide) / totalSideLenM;
+      const sxL = startX + accF * (crLeftX - startX);
+      const syL = eaveY + accF * (crTopY - eaveY);
+      const sxR = mainRightX - accF * (mainRightX - crRightX);
+      const sd = r2D1;
+      drawJointTag(sxL, syL, sd, `SP-${p + 1}`);
+      drawJointTag(sxR, syL, sd, `SP-${p + 1}`);
     }
     if (hasCenterRaf) {
-      drawJointTag(crLeftX, crTopY, rafD2, 'SP-2');
-      drawJointTag(crRightX, crTopY, rafD2, 'SP-2');
+      drawJointTag(crLeftX, crTopY, r2D2, 'SP-2');
+      drawJointTag(crRightX, crTopY, r2D2, 'SP-2');
     } else {
       drawJointTag(midX, ridgeY, rafD2, 'CP-2');
     }
@@ -453,27 +556,24 @@ export function renderCrossSectionViewport(
     if (!compact) {
       els.push(
         cadLeader(startX + colW1 * 0.8, (baseY + eaveY) / 2, startX + 26, (baseY + eaveY) / 2 + 12, 20, [
-          'COLUMN C1 / C2',
+          'COLUMN C1 (PERIMETER)',
           `WEB = ${inputs.colWebDepthStartMm}~${inputs.colWebDepthEndMm}×${inputs.colWebThkMm}mm`,
-          `O/F = ${inputs.colFlangeWidthMm}×${inputs.colFlangeThkMm}mm`,
-          `I/F = ${inputs.colFlangeWidthMm}×${inputs.colFlangeThkMm}mm`,
+          `FLANGE = ${inputs.colFlangeWidthMm}×${inputs.colFlangeThkMm}mm`,
         ], pal, { fontSize: 5.9 })
       );
       els.push(
-        cadLeader(startX + mainDrawW * 0.17, eaveY + (ridgeY - eaveY) * 0.34 + rafD1, startX + mainDrawW * 0.18, eaveY + 46, 18, [
-          'RAFTER SEG-1',
+        cadLeader(startX + mainDrawW * 0.14, eaveY + (ridgeY - eaveY) * 0.28 + rafD1, startX + mainDrawW * 0.14, eaveY + 52, 18, [
+          `RAFTER R1 (${(res.rafterChain.sidePartLengthsM[0] ?? 0).toFixed(2)}m TAPER)`,
           `WEB = ${inputs.rafWebDepthStartMm}~${inputs.rafWebDepthEndMm}×${inputs.rafWebThkMm}mm`,
-          `O/F = ${inputs.rafFlangeWidthMm}×${inputs.rafFlangeThkMm}mm`,
-          `I/F = ${inputs.rafFlangeWidthMm}×${inputs.rafFlangeThkMm}mm`,
-        ], pal, { fontSize: 5.9 })
+          `FLG = ${inputs.rafFlangeWidthMm}×${inputs.rafFlangeThkMm}mm`,
+        ], pal, { fontSize: 5.8 })
       );
-      if (partsPerSide >= 2) {
+      if (partsPerSide >= 2 && !singleSide) {
         els.push(
-          cadLeader(mainRightX - mainDrawW * 0.24, eaveY + (ridgeY - eaveY) * 0.48 + rafD2, mainRightX - mainDrawW * 0.24, eaveY + 46, -18, [
-            'RAFTER SEG-2',
-            `WEB = ${inputs.rafWebDepthEndMm}×${inputs.rafWebThkMm}mm`,
-            `O/F & I/F = ${inputs.rafFlangeWidthMm}×${inputs.rafFlangeThkMm}mm`,
-          ], pal, { fontSize: 5.9 })
+          cadLeader(mainRightX - mainDrawW * 0.24, eaveY + (ridgeY - eaveY) * 0.48 + r2D1, mainRightX - mainDrawW * 0.24, eaveY + 52, -18, [
+            `RAFTER R2 (${(res.rafterChain.sidePartLengthsM[1] ?? 0).toFixed(2)}m ${(inputs.raf2ProfileType ?? 'equal').toUpperCase()})`,
+            `WEB = ${inputs.raf2WebDepthStartMm ?? inputs.rafWebDepthEndMm}~${(inputs.raf2ProfileType ?? 'equal') === 'equal' ? (inputs.raf2WebDepthStartMm ?? inputs.rafWebDepthEndMm) : (inputs.raf2WebDepthEndMm ?? inputs.rafWebDepthEndMm)}×${inputs.raf2WebThkMm ?? inputs.rafWebThkMm}mm`,
+          ], pal, { fontSize: 5.8 })
         );
       }
     }
