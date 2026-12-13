@@ -3,10 +3,11 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { Camera, Eye, EyeOff, Layers, RotateCcw, Sparkles } from 'lucide-react';
 import { isCurveRoofFrame, isMonoSlopeFrame } from '../../engine/pebCalculator';
-import type { EstimationResult, ProjectInputs } from '../../types/peb';
+import type { DesignCheckSummary, EstimationResult, MemberCheckResult, ProjectInputs } from '../../types/peb';
 import {
   createBasePlateAssembly,
   createBoltedConnectionPlate,
+  createBracingGussetPlate,
   createMemberMesh,
   createOpeningMesh,
   createStaircaseMesh,
@@ -21,6 +22,9 @@ export interface Structural3DHandle {
 interface Props {
   inputs: ProjectInputs;
   res: EstimationResult;
+  analysis?: DesignCheckSummary;
+  colorMode?: 'material' | 'stress';
+  onColorModeChange?: (mode: 'material' | 'stress') => void;
 }
 
 type ViewSheetMode = 'frame' | 'roof_only' | 'cutaway' | 'complete';
@@ -118,7 +122,8 @@ function disposeGroupResources(group: THREE.Group) {
   group.clear();
 }
 
-export const Structural3DView = forwardRef<Structural3DHandle, Props>(({ inputs, res }, ref) => {
+export const Structural3DView = forwardRef<Structural3DHandle, Props>(
+  ({ inputs, res, analysis, colorMode: propColorMode, onColorModeChange }, ref) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
@@ -130,6 +135,12 @@ export const Structural3DView = forwardRef<Structural3DHandle, Props>(({ inputs,
   const [sheetMode, setSheetMode] = useState<ViewSheetMode>(
     inputs.buildingType === 'multistorey' || inputs.buildingType === 'decking' ? 'cutaway' : 'complete'
   );
+  const [internalColorMode, setInternalColorMode] = useState<'material' | 'stress'>('material');
+  const activeColorMode = propColorMode ?? internalColorMode;
+  const setActiveColorMode = (m: 'material' | 'stress') => {
+    setInternalColorMode(m);
+    onColorModeChange?.(m);
+  };
   const [showPurlins, setShowPurlins] = useState(true);
   const [showBracing, setShowBracing] = useState(true);
   const [showDecking, setShowDecking] = useState(true);
@@ -307,27 +318,66 @@ export const Structural3DView = forwardRef<Structural3DHandle, Props>(({ inputs,
     gridHelper.position.y = -0.22;
     modelGroup.add(gridHelper);
 
+    const getRatioColorHex = (groups: MemberCheckResult['groupKey'][], fallbackHex: number | string) => {
+      if (activeColorMode !== 'stress' || !analysis) return fallbackHex;
+      const matched = analysis.checks.filter((c) => groups.includes(c.groupKey));
+      if (matched.length === 0) return '#10b981';
+      const maxR = matched.reduce((m, c) => Math.max(m, c.ratio), 0);
+      if (maxR > 1.0) return '#ef4444';
+      if (maxR > 0.85) return '#f59e0b';
+      return '#10b981';
+    };
+
     const primarySteelMat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color(inputs.steelColor || '#0284c7'),
-      metalness: 0.58,
+      color: new THREE.Color(
+        getRatioColorHex(['main_column', 'rafter_r1', 'curve_rafter', 'floor_beam'], inputs.steelColor || '#0284c7')
+      ),
+      metalness: activeColorMode === 'stress' ? 0.35 : 0.58,
       roughness: 0.3,
     });
     const centerRafterMat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color(inputs.steelColor || '#0284c7').lerp(new THREE.Color('#38bdf8'), 0.28),
-      metalness: 0.6,
+      color:
+        activeColorMode === 'stress'
+          ? new THREE.Color(getRatioColorHex(['rafter_r3', 'rafter_r2', 'rafter_r1'], '#10b981'))
+          : new THREE.Color(inputs.steelColor || '#0284c7').lerp(new THREE.Color('#38bdf8'), 0.28),
+      metalness: activeColorMode === 'stress' ? 0.35 : 0.6,
       roughness: 0.28,
     });
-    const secondaryMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.58, roughness: 0.35 });
+    const secondaryMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(getRatioColorHex(['purlin', 'eave_strut', 'tie_beam'], 0xcbd5e1)),
+      metalness: activeColorMode === 'stress' ? 0.35 : 0.58,
+      roughness: 0.35,
+    });
     const lapMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, metalness: 0.65, roughness: 0.3 });
-    const girtMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.5, roughness: 0.42 });
-    const braceMat = new THREE.MeshStandardMaterial({ color: 0xef4444, metalness: 0.45, roughness: 0.38 });
+    const girtMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(getRatioColorHex(['girt'], 0x94a3b8)),
+      metalness: activeColorMode === 'stress' ? 0.35 : 0.5,
+      roughness: 0.42,
+    });
+    const braceMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(getRatioColorHex(['bracing'], 0xef4444)),
+      metalness: 0.45,
+      roughness: 0.38,
+    });
     const sagRodMat = new THREE.MeshStandardMaterial({ color: 0xfde047, metalness: 0.72, roughness: 0.25 });
-    const flangeBraceMat = new THREE.MeshStandardMaterial({ color: 0xc084fc, metalness: 0.55, roughness: 0.32 });
+    const flangeBraceMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(getRatioColorHex(['flange_brace'], 0xc084fc)),
+      metalness: 0.55,
+      roughness: 0.32,
+    });
     const boltMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.8, roughness: 0.22 });
-    const connPlateMat = new THREE.MeshStandardMaterial({ color: 0xf97316, metalness: 0.68, roughness: 0.28 });
+    const connPlateMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(getRatioColorHex(['connection_plate'], 0xf97316)),
+      metalness: 0.68,
+      roughness: 0.28,
+    });
     const stiffenerMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, metalness: 0.62, roughness: 0.3 });
     const cleatMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.65, roughness: 0.3 });
-    const basePlateMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.68, roughness: 0.28 });
+    const basePlateMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(getRatioColorHex(['base_plate'], 0xf59e0b)),
+      metalness: 0.68,
+      roughness: 0.28,
+    });
     const footingMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.9 });
     const groutMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.85 });
     const gutterMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, metalness: 0.6, roughness: 0.3 });
@@ -528,7 +578,7 @@ export const Structural3DView = forwardRef<Structural3DHandle, Props>(({ inputs,
           const d2 = isR2 ? r2D2 : rafD2;
           modelGroup.add(createTaperedIGirder(sp1, sp2, d1, d2, isR2 ? r2FlW : rafFlW, isR2 ? r2FlT : rafFlT, isR2 ? r2WebT : rafWebT, inNorm, primarySteelMat, Math.max(1, Math.round(rafStfCount / partsPerSide)), stiffenerMat, stfThkM));
           if (showBoltsBase && p > 0 && inputs.connRaf1ToRaf2) {
-            modelGroup.add(createBoltedConnectionPlate(sp1, slopeDir, inNorm, inputs.connRaf1ToRaf2, connPlateMat, boltMat, d1, 'splice'));
+            modelGroup.add(createBoltedConnectionPlate(sp1, slopeDir, inNorm, inputs.connRaf1ToRaf2, connPlateMat, boltMat, d1, 'splice', stiffenerMat));
           }
         }
       } else {
@@ -549,7 +599,7 @@ export const Structural3DView = forwardRef<Structural3DHandle, Props>(({ inputs,
             const cp1Pos = kneeType === 'top_mount'
               ? eavePt.clone().add(new THREE.Vector3(xDirSign * (colD2 * 0.45), 0.02, 0))
               : eaveStart.clone().addScaledVector(slopeDir, 0.05);
-            modelGroup.add(createBoltedConnectionPlate(cp1Pos, slopeDir, inNorm, inputs.connColToRaf1, connPlateMat, boltMat, rafD1, kneeType));
+            modelGroup.add(createBoltedConnectionPlate(cp1Pos, slopeDir, inNorm, inputs.connColToRaf1, connPlateMat, boltMat, rafD1, kneeType, stiffenerMat));
           }
 
           const totalSideLen = Math.max(0.1, res.rafterChain.sidePartLengthsM.reduce((a, b) => a + b, 0));
@@ -572,12 +622,12 @@ export const Structural3DView = forwardRef<Structural3DHandle, Props>(({ inputs,
               )
             );
             if (showBoltsBase && p > 0 && inputs.connRaf1ToRaf2) {
-              modelGroup.add(createBoltedConnectionPlate(sp1, slopeDir, inNorm, inputs.connRaf1ToRaf2, connPlateMat, boltMat, d1, 'splice'));
+              modelGroup.add(createBoltedConnectionPlate(sp1, slopeDir, inNorm, inputs.connRaf1ToRaf2, connPlateMat, boltMat, d1, 'splice', stiffenerMat));
             }
           }
 
           if (showBoltsBase && inputs.connRaf2ToCenter) {
-            modelGroup.add(createBoltedConnectionPlate(innerTarget, slopeDir, inNorm, inputs.connRaf2ToCenter, connPlateMat, boltMat, r2D2, 'splice'));
+            modelGroup.add(createBoltedConnectionPlate(innerTarget, slopeDir, inNorm, inputs.connRaf2ToCenter, connPlateMat, boltMat, r2D2, 'splice', stiffenerMat));
           }
         };
 
@@ -801,12 +851,32 @@ export const Structural3DView = forwardRef<Structural3DHandle, Props>(({ inputs,
         if (hasLeft) {
           modelGroup.add(createMemberMesh(new THREE.Vector3(xLeft, 0, z1), new THREE.Vector3(xLeft, H, z2), 0.06, 0.06, braceMat));
           modelGroup.add(createMemberMesh(new THREE.Vector3(xLeft, H, z1), new THREE.Vector3(xLeft, 0, z2), 0.06, 0.06, braceMat));
+          if (showBoltsBase) {
+            for (const gp of [
+              new THREE.Vector3(xLeft, 0.14, z1),
+              new THREE.Vector3(xLeft, H - 0.14, z1),
+              new THREE.Vector3(xLeft, 0.14, z2),
+              new THREE.Vector3(xLeft, H - 0.14, z2),
+            ]) {
+              modelGroup.add(createBracingGussetPlate(gp, connPlateMat, boltMat, 'x'));
+            }
+          }
         }
         if (hasRight) {
           const rX = isLeanTo ? xOuterRight : xRight;
           const rH = isLeanTo ? ltEaveH : isMono ? ridgeH : H;
           modelGroup.add(createMemberMesh(new THREE.Vector3(rX, 0, z1), new THREE.Vector3(rX, rH, z2), 0.06, 0.06, braceMat));
           modelGroup.add(createMemberMesh(new THREE.Vector3(rX, rH, z1), new THREE.Vector3(rX, 0, z2), 0.06, 0.06, braceMat));
+          if (showBoltsBase) {
+            for (const gp of [
+              new THREE.Vector3(rX, 0.14, z1),
+              new THREE.Vector3(rX, rH - 0.14, z1),
+              new THREE.Vector3(rX, 0.14, z2),
+              new THREE.Vector3(rX, rH - 0.14, z2),
+            ]) {
+              modelGroup.add(createBracingGussetPlate(gp, connPlateMat, boltMat, 'x'));
+            }
+          }
         }
         if (hasRoof) {
           for (let s = 0; s < segs; s++) {
@@ -1237,7 +1307,7 @@ export const Structural3DView = forwardRef<Structural3DHandle, Props>(({ inputs,
         createOpeningMesh(sh, inputs, res, bayLen, shutterFrameMat, shutterSlatMat, canopyMat, glassMat, mainCenterX)
       );
     }
-  }, [inputs, res, sheetMode, showPurlins, showBracing, showDecking, showBoltsBase, showSagFlange]);
+  }, [inputs, res, sheetMode, showPurlins, showBracing, showDecking, showBoltsBase, showSagFlange, activeColorMode, analysis]);
 
   const handleSaveSnapshot = () => {
     const renderer = rendererRef.current;
@@ -1298,6 +1368,29 @@ export const Structural3DView = forwardRef<Structural3DHandle, Props>(({ inputs,
         </div>
 
         <div className="flex items-center gap-1 overflow-x-auto pb-0.5 sm:pb-0">
+          <div className="inline-flex rounded-lg bg-slate-950 p-0.5 border border-slate-800 shrink-0 mr-1">
+            <button
+              onClick={() => setActiveColorMode('material')}
+              className={`px-2 py-1 text-[10.5px] font-semibold rounded transition ${
+                activeColorMode === 'material' ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              Material
+            </button>
+            <button
+              onClick={() => setActiveColorMode('stress')}
+              className={`px-2 py-1 text-[10.5px] font-semibold rounded transition ${
+                activeColorMode === 'stress'
+                  ? analysis?.overallStatus === 'FAIL'
+                    ? 'bg-rose-600 text-white'
+                    : 'bg-emerald-600 text-white'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+              title="Color frame members by IS 800 PASS / FAIL Utilization Ratio"
+            >
+              PASS/FAIL
+            </button>
+          </div>
           {[
             { label: 'Joints', active: showBoltsBase, toggle: () => setShowBoltsBase((v) => !v), color: 'text-amber-300' },
             { label: 'Sag/FB', active: showSagFlange, toggle: () => setShowSagFlange((v) => !v), color: 'text-purple-300' },
@@ -1330,7 +1423,15 @@ export const Structural3DView = forwardRef<Structural3DHandle, Props>(({ inputs,
       <div className="relative flex-1 min-h-[300px] sm:min-h-[440px]">
         <div ref={mountRef} className="w-full h-full touch-none" />
         <div className="pointer-events-none absolute bottom-2.5 left-2.5 bg-slate-950/85 backdrop-blur px-2.5 py-1 rounded-lg border border-slate-800 text-[10px] sm:text-[11px] text-slate-300 max-w-[92%] truncate">
-          {inputs.buildingType === 'multistorey'
+          {activeColorMode === 'stress' && analysis ? (
+            <span className="inline-flex items-center gap-2.5">
+              <span className="font-bold text-slate-100">IS 800 Ratio:</span>
+              <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block" /> PASS &le;0.85</span>
+              <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full bg-amber-400 inline-block" /> 0.85-1.0</span>
+              <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full bg-rose-500 inline-block" /> FAIL &gt;1.0</span>
+              <span className="font-mono text-sky-300">Max: {analysis.maxRatio.toFixed(3)} ({analysis.overallStatus})</span>
+            </span>
+          ) : inputs.buildingType === 'multistorey'
             ? `Multi-Storey G+${Math.max(1, inputs.floorCount - 1)} · ${res.deckingAreaSqm} m² Composite Deck`
             : inputs.buildingType === 'decking'
             ? `Composite Decking ${inputs.deckingWidth}×${inputs.deckingLength}m (${inputs.deckingThicknessMm}mm GI + ${inputs.slabThicknessMm}mm RCC)`

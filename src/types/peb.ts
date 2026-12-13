@@ -329,6 +329,15 @@ export interface ProjectInputs {
   customCostItems?: CustomCostItem[];
   customGeneralNotes?: string[];
   cadSingleSideLabels?: boolean;
+  // Wind Load (IS 875 Part 3) & Design Load Parameters (IS 800:2007 / AISC 360)
+  basicWindSpeedMs?: number;
+  windTerrainCategory?: 1 | 2 | 3 | 4;
+  windRiskCoeffK1?: number;
+  windTopoFactorK3?: number;
+  windInternalCoeffCpi?: number;
+  liveLoadRoofKpa?: number;
+  collateralLoadKpa?: number;
+  seismicZone?: 'II' | 'III' | 'IV' | 'V';
 }
 
 export interface UnitRates {
@@ -558,4 +567,67 @@ export interface EstimationResult {
   grandTotal: number;
   costPerSqm: number;
   costPerSqft: number;
+}
+
+export interface WindLoadSummary {
+  basicWindSpeedMs: number;
+  terrainCategory: 1 | 2 | 3 | 4;
+  k1: number;
+  k2: number;
+  k3: number;
+  designWindSpeedMs: number;
+  designWindPressureKpa: number;
+  netRoofUpliftKpa: number;
+  windwardWallKpa: number;
+  leewardWallKpa: number;
+  gravityTotalKpa: number;
+  governingUpliftKnPerM: number;
+  governingGravityKnPerM: number;
+}
+
+export interface MemberCheckResult {
+  id: string;
+  memberNo: number;
+  groupKey:
+    | 'main_column'
+    | 'interior_column'
+    | 'wind_column'
+    | 'rafter_r1'
+    | 'rafter_r2'
+    | 'rafter_r3'
+    | 'curve_rafter'
+    | 'purlin'
+    | 'girt'
+    | 'eave_strut'
+    | 'tie_beam'
+    | 'bracing'
+    | 'flange_brace'
+    | 'floor_beam'
+    | 'connection_plate'
+    | 'base_plate';
+  memberName: string;
+  section: string;
+  ratio: number;
+  status: 'PASS' | 'FAIL';
+  governingCheck: string;
+  clause: string;
+  loadCase: string;
+  appliedStressMpa: number;
+  capacityStressMpa: number;
+  deflectionRatioText?: string;
+  recommendedSection?: string;
+}
+
+export interface DesignCheckSummary {
+  codeName: string;
+  wind: WindLoadSummary;
+  checks: MemberCheckResult[];
+  totalMembers: number;
+  passCount: number;
+  failCount: number;
+  maxRatio: number;
+  overallStatus: 'PASS' | 'FAIL';
+  optimizedPatch: Partial<ProjectInputs>;
+  optimizedSteelSavingKg: number;
+  hasOptimizationChanges: boolean;
 }

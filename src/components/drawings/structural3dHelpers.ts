@@ -93,34 +93,78 @@ export function createBoltedConnectionPlate(
   plateMat: THREE.Material,
   boltMat: THREE.Material,
   depthM?: number,
-  mountMode: KneeJointType | 'splice' = 'splice'
+  mountMode: KneeJointType | 'splice' = 'splice',
+  stiffenerMat?: THREE.Material
 ): THREE.Group {
   const grp = new THREE.Group();
   const uAxis = axisDir.clone().normalize();
   const n = inwardNormal.clone().normalize();
   const side = new THREE.Vector3().crossVectors(uAxis, n).normalize();
 
-  const pW = Math.max(0.20, spec.plateWidthMm / 1000);
-  const pH = Math.max(depthM ? depthM + 0.14 : 0.36, spec.plateHeightMm / 1000);
-  const pT = Math.max(0.042, (spec.plateThkMm * 2) / 1000);
+  const pW = Math.max(0.22, spec.plateWidthMm / 1000);
+  const pH = Math.max(depthM ? depthM + 0.16 : 0.38, spec.plateHeightMm / 1000);
+  const singlePT = Math.max(0.018, spec.plateThkMm / 1000);
+  const pT = singlePT * 2 + 0.004;
+  const stfM = stiffenerMat ?? plateMat;
+
+  const addHexBoltAssembly = (center: THREE.Vector3, boltAxisQuat: THREE.Quaternion, r: number, totalT: number) => {
+    // Shank
+    const shank = new THREE.Mesh(UNIT_CYL_8, boltMat);
+    shank.scale.set(r * 0.72, totalT + 0.055, r * 0.72);
+    shank.quaternion.copy(boltAxisQuat);
+    shank.position.copy(center);
+    grp.add(shank);
+
+    const boltAxisDir = new THREE.Vector3(0, 1, 0).applyQuaternion(boltAxisQuat);
+    const headDist = totalT * 0.5 + 0.014;
+    const washerDist = totalT * 0.5 + 0.004;
+
+    // Washers (both sides)
+    for (const sgn of [-1, 1]) {
+      const washer = new THREE.Mesh(UNIT_CYL_14, plateMat);
+      washer.scale.set(r * 1.65, 0.006, r * 1.65);
+      washer.quaternion.copy(boltAxisQuat);
+      washer.position.copy(center).addScaledVector(boltAxisDir, sgn * washerDist);
+      grp.add(washer);
+
+      // Hex head / Hex nut
+      const hex = new THREE.Mesh(UNIT_CYL_6, boltMat);
+      hex.scale.set(r * 1.45, 0.018, r * 1.45);
+      hex.quaternion.copy(boltAxisQuat);
+      hex.position.copy(center).addScaledVector(boltAxisDir, sgn * headDist);
+      grp.add(hex);
+    }
+  };
 
   if (mountMode === 'top_mount') {
-    // Horizontal cap plate sitting on top of column + bolts along flange
+    // Double mating horizontal plates (Column Top Cap + Rafter Heel Plate)
     const capMesh = new THREE.Mesh(UNIT_BOX, plateMat);
-    capMesh.scale.set(pH, pT, pW);
-    capMesh.position.copy(pos).add(new THREE.Vector3(0, pT * 0.5, 0));
+    capMesh.scale.set(pH, singlePT, pW);
+    capMesh.position.copy(pos).add(new THREE.Vector3(0, singlePT * 0.5, 0));
     grp.add(capMesh);
 
+    const heelMesh = new THREE.Mesh(UNIT_BOX, plateMat);
+    heelMesh.scale.set(pH, singlePT, pW);
+    heelMesh.position.copy(pos).add(new THREE.Vector3(0, singlePT * 1.5 + 0.004, 0));
+    grp.add(heelMesh);
+
+    // Dual triangular/rib knee stiffeners under cap plate & on rafter heel extension
+    for (const sx of [-pH * 0.42, pH * 0.42]) {
+      const rib = new THREE.Mesh(UNIT_BOX, stfM);
+      rib.scale.set(0.08, 0.13, 0.014);
+      rib.position.set(pos.x + sx, pos.y + pT + 0.065, pos.z);
+      grp.add(rib);
+    }
+
     const cols = Math.max(2, Math.min(6, Math.ceil(spec.boltCount / 2)));
-    const boltR = Math.max(0.015, (spec.boltDiaMm / 1000) * 0.9);
+    const boltR = Math.max(0.014, (spec.boltDiaMm / 1000) * 0.92);
+    const idQuat = new THREE.Quaternion();
+    const midY = pos.y + singlePT + 0.002;
     for (let r = 0; r < cols; r++) {
       const frac = cols === 1 ? 0.5 : r / (cols - 1);
       const lx = (frac - 0.5) * (pH * 0.78);
-      for (const lz of [-pW * 0.32, pW * 0.32]) {
-        const bMesh = new THREE.Mesh(UNIT_CYL_6, boltMat);
-        bMesh.scale.set(boltR, pT + 0.06, boltR);
-        bMesh.position.set(pos.x + lx, pos.y + pT * 0.5, pos.z + lz);
-        grp.add(bMesh);
+      for (const lz of [-pW * 0.34, pW * 0.34]) {
+        addHexBoltAssembly(new THREE.Vector3(pos.x + lx, midY, pos.z + lz), idQuat, boltR, pT);
       }
     }
     return grp;
@@ -128,32 +172,80 @@ export function createBoltedConnectionPlate(
 
   const basis = new THREE.Matrix4().makeBasis(n, uAxis, side);
   const quat = new THREE.Quaternion().setFromRotationMatrix(basis);
-
-  const plateMesh = new THREE.Mesh(UNIT_BOX, plateMat);
-  plateMesh.scale.set(pH, pT, pW);
-  plateMesh.quaternion.copy(quat);
   const centerPos = pos.clone().addScaledVector(n, (depthM ?? pH * 0.85) * 0.5);
-  plateMesh.position.copy(centerPos);
-  grp.add(plateMesh);
+
+  // Double mating end-plates (left & right shop-welded plates bolted together with seam)
+  const plateA = new THREE.Mesh(UNIT_BOX, plateMat);
+  plateA.scale.set(pH, singlePT, pW);
+  plateA.quaternion.copy(quat);
+  plateA.position.copy(centerPos).addScaledVector(uAxis, -(singlePT * 0.5 + 0.002));
+  grp.add(plateA);
+
+  const plateB = new THREE.Mesh(UNIT_BOX, plateMat);
+  plateB.scale.set(pH, singlePT, pW);
+  plateB.quaternion.copy(quat);
+  plateB.position.copy(centerPos).addScaledVector(uAxis, singlePT * 0.5 + 0.002);
+  grp.add(plateB);
+
+  // Extended end-plate tension flange stiffener ribs on both mating faces
+  for (const sgnN of [-1, 1]) {
+    for (const sgnU of [-1, 1]) {
+      const stf = new THREE.Mesh(UNIT_BOX, stfM);
+      stf.scale.set(0.095, 0.11, 0.014);
+      stf.quaternion.copy(quat);
+      stf.position
+        .copy(centerPos)
+        .addScaledVector(n, sgnN * (pH * 0.43))
+        .addScaledVector(uAxis, sgnU * (singlePT + 0.056));
+      grp.add(stf);
+    }
+  }
+
+  // Extra diagonal knee haunch gusset rib when connecting Column to Rafter (side_mount)
+  if (mountMode === 'side_mount') {
+    const haunchStf = new THREE.Mesh(UNIT_BOX, stfM);
+    haunchStf.scale.set(0.16, 0.014, pW * 0.78);
+    haunchStf.quaternion.copy(quat);
+    haunchStf.position.copy(centerPos).addScaledVector(n, pH * 0.36).addScaledVector(uAxis, singlePT + 0.09);
+    grp.add(haunchStf);
+  }
 
   const rows = Math.max(2, Math.min(10, Math.ceil(spec.boltCount / 2)));
-  const boltR = Math.max(0.015, (spec.boltDiaMm / 1000) * 0.9);
-  const boltLen = pT + 0.055;
-  const zOff = pW * 0.32;
+  const boltR = Math.max(0.014, (spec.boltDiaMm / 1000) * 0.92);
+  const zOff = pW * 0.34;
 
   for (let r = 0; r < rows; r++) {
     const frac = rows === 1 ? 0.5 : r / (rows - 1);
     const localY = (frac - 0.5) * (pH * 0.84);
     for (const sz of [-zOff, zOff]) {
-      const bMesh = new THREE.Mesh(UNIT_CYL_6, boltMat);
-      bMesh.scale.set(boltR, boltLen, boltR);
-      bMesh.quaternion.copy(quat);
-      const worldOffset = n.clone().multiplyScalar(localY).addScaledVector(side, sz);
-      bMesh.position.copy(centerPos).add(worldOffset);
-      grp.add(bMesh);
+      const bPos = centerPos.clone().addScaledVector(n, localY).addScaledVector(side, sz);
+      addHexBoltAssembly(bPos, quat, boltR, pT);
     }
   }
 
+  return grp;
+}
+
+export function createBracingGussetPlate(
+  pos: THREE.Vector3,
+  plateMat: THREE.Material,
+  boltMat: THREE.Material,
+  normalAxis: 'x' | 'y' | 'z' = 'x'
+): THREE.Group {
+  const grp = new THREE.Group();
+  const gus = new THREE.Mesh(UNIT_BOX, plateMat);
+  if (normalAxis === 'x') gus.scale.set(0.014, 0.24, 0.24);
+  else if (normalAxis === 'y') gus.scale.set(0.24, 0.014, 0.24);
+  else gus.scale.set(0.24, 0.24, 0.014);
+  gus.position.copy(pos);
+  grp.add(gus);
+
+  const pin = new THREE.Mesh(UNIT_CYL_8, boltMat);
+  pin.scale.set(0.022, 0.055, 0.022);
+  if (normalAxis === 'x') pin.rotation.z = Math.PI / 2;
+  else if (normalAxis === 'z') pin.rotation.x = Math.PI / 2;
+  pin.position.copy(pos);
+  grp.add(pin);
   return grp;
 }
 
@@ -208,17 +300,25 @@ export function createBasePlateAssembly(
   grp.add(bp);
 
   if (!isWc && (inputs.includeBaseStiffeners ?? true)) {
-    const stfH = 0.22;
-    for (const sx of [-colD1 * 0.5 - 0.06, colD1 * 0.5 + 0.06]) {
-      const gus = new THREE.Mesh(UNIT_BOX, stiffenerMat);
-      gus.scale.set(0.12, stfH, 0.025);
-      gus.position.set(centerX + sx, bpT + stfH / 2, z);
-      grp.add(gus);
+    const stfH = 0.24;
+    const stepH = 0.12;
+    for (const sx of [-colD1 * 0.5 - 0.065, colD1 * 0.5 + 0.065]) {
+      for (const szFlange of [-bpW * 0.16, bpW * 0.16]) {
+        const gus = new THREE.Mesh(UNIT_BOX, stiffenerMat);
+        gus.scale.set(0.11, stfH, 0.018);
+        gus.position.set(centerX + sx, bpT + stfH / 2, z + szFlange);
+        grp.add(gus);
+      }
+      // Outer stepped wing stiffener rib
+      const wing = new THREE.Mesh(UNIT_BOX, stiffenerMat);
+      wing.scale.set(0.08, stepH, 0.016);
+      wing.position.set(centerX + sx * 1.14, bpT + stepH / 2, z);
+      grp.add(wing);
     }
-    for (const sz of [-bpW * 0.26, bpW * 0.26]) {
+    for (const sz of [-bpW * 0.28, bpW * 0.28]) {
       const gusW = new THREE.Mesh(UNIT_BOX, stiffenerMat);
-      gusW.scale.set(0.025, stfH, 0.1);
-      gusW.position.set(centerX, bpT + stfH / 2, z + sz);
+      gusW.scale.set(0.018, stfH * 0.85, 0.095);
+      gusW.position.set(centerX, bpT + stfH * 0.425, z + sz);
       grp.add(gusW);
     }
   }
@@ -226,7 +326,7 @@ export function createBasePlateAssembly(
   const boltCount = isWc
     ? Math.max(4, Math.min(12, inputs.windColAnchorBoltsPerCol ?? 4))
     : Math.max(4, Math.min(24, inputs.anchorBoltsPerColumn || 4));
-  const boltR = Math.max(0.018, (((isWc ? inputs.windColAnchorBoltDiaMm : inputs.anchorBoltDiaMm) ?? 20) / 1000) * 0.9);
+  const boltR = Math.max(0.016, (((isWc ? inputs.windColAnchorBoltDiaMm : inputs.anchorBoltDiaMm) ?? 20) / 1000) * 0.9);
   const perSide = Math.ceil(boltCount / 2);
   const zRowOff = bpW * 0.36;
   const xStart = -bpL * 0.38;
@@ -242,14 +342,26 @@ export function createBasePlateAssembly(
       const bzPos = z + zo;
 
       const rod = new THREE.Mesh(UNIT_CYL_8, boltMat);
-      rod.scale.set(boltR, 0.17, boltR);
-      rod.position.set(bxPos, bpT + 0.065, bzPos);
+      rod.scale.set(boltR * 0.82, 0.19, boltR * 0.82);
+      rod.position.set(bxPos, bpT + 0.075, bzPos);
       grp.add(rod);
 
-      const nut = new THREE.Mesh(UNIT_CYL_6, boltMat);
-      nut.scale.set(boltR * 1.9, 0.038, boltR * 1.9);
-      nut.position.set(bxPos, bpT + 0.038, bzPos);
-      grp.add(nut);
+      // Heavy square anchor washer plate under locking nuts
+      const sqWasher = new THREE.Mesh(UNIT_BOX, basePlateMat);
+      sqWasher.scale.set(boltR * 4.2, 0.012, boltR * 4.2);
+      sqWasher.position.set(bxPos, bpT + 0.012, bzPos);
+      grp.add(sqWasher);
+
+      // Double hex lock nuts
+      const nut1 = new THREE.Mesh(UNIT_CYL_6, boltMat);
+      nut1.scale.set(boltR * 1.85, 0.026, boltR * 1.85);
+      nut1.position.set(bxPos, bpT + 0.032, bzPos);
+      grp.add(nut1);
+
+      const nut2 = new THREE.Mesh(UNIT_CYL_6, boltMat);
+      nut2.scale.set(boltR * 1.85, 0.024, boltR * 1.85);
+      nut2.position.set(bxPos, bpT + 0.059, bzPos);
+      grp.add(nut2);
     }
   }
 

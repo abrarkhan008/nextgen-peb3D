@@ -1,5 +1,6 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Activity,
   Box,
   Calculator,
   CheckCircle2,
@@ -9,23 +10,25 @@ import {
   FileCode2,
   FileSpreadsheet,
   FileText,
-  FolderOpen,
+  History,
   Layers,
   Lock,
   Save,
   SlidersHorizontal,
-  Trash2,
   Unlock,
   WifiOff,
 } from 'lucide-react';
 import { CadDrawingsView } from './components/drawings/CadDrawingsView';
 import { Structural3DView, type Structural3DHandle } from './components/drawings/Structural3DView';
 import { CalculatorModal } from './components/CalculatorModal';
+import { HistoryProjectsModal, type SavedQuotationEntry } from './components/HistoryProjectsModal';
 import { InputSidebar } from './components/sidebar/InputSidebar';
 import { BomTableView } from './components/tables/BomTableView';
+import { DesignCheckView } from './components/tables/DesignCheckView';
 import { QuotationTableView } from './components/tables/QuotationTableView';
 import { calculateEstimation } from './engine/pebCalculator';
 import { PROJECT_PRESETS, normalizeProjectInputs } from './engine/presets';
+import { runStructuralAnalysis } from './engine/structuralAnalysis';
 import { downloadDxfFile } from './exporters/exportDxf';
 import { downloadExcelReport } from './exporters/exportExcel';
 import { downloadPdfQuotation } from './exporters/exportPdf';
@@ -38,16 +41,11 @@ import {
   saveCustomLogoDataUrl,
 } from './utils/logoLoader';
 
-type WorkspaceTab = '3d' | 'cad' | 'bom' | 'quotation';
+type WorkspaceTab = '3d' | 'cad' | 'design' | 'bom' | 'quotation';
 type MobileView = 'inputs' | WorkspaceTab;
 
-interface SavedProject {
-  id: string;
-  savedAt: string;
-  inputs: ProjectInputs;
-}
-
 const STORAGE_KEY = 'nextgen_prefab_saved_projects_v2';
+const HISTORY_KEY = 'nextgen_prefab_work_history_v1';
 const DRAFT_KEY = 'nextgen_prefab_active_draft_v3';
 const AUTH_SESSION_KEY = 'nextgen_prefab_unlocked_v1';
 const APP_PASSCODE = '0000';
@@ -84,21 +82,41 @@ export function App() {
   );
   const [lastSavedTime, setLastSavedTime] = useState<string>('Auto-saved');
   const [hiddenSections, setHiddenSections] = useState<Set<CostEstimateLine['section']>>(() => new Set());
-  const [savedProjects, setSavedProjects] = useState<SavedProject[]>(() => {
+  const [savedProjects, setSavedProjects] = useState<SavedQuotationEntry[]>(() => {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
-      return raw ? (JSON.parse(raw) as SavedProject[]) : [];
+      if (!raw) return [];
+      const arr = JSON.parse(raw) as SavedQuotationEntry[];
+      return Array.isArray(arr)
+        ? arr.map((e) => ({
+            ...e,
+            updatedAtMs: e.updatedAtMs ?? (Number(e.id) || Date.now()),
+          }))
+        : [];
     } catch {
       return [];
     }
   });
-  const [showSavedDrawer, setShowSavedDrawer] = useState(false);
+  const [workHistory, setWorkHistory] = useState<SavedQuotationEntry[]>(() => {
+    try {
+      const raw = localStorage.getItem(HISTORY_KEY);
+      return raw ? (JSON.parse(raw) as SavedQuotationEntry[]) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [activeSavedId, setActiveSavedId] = useState<string | null>(null);
+  const [showHistoryModal, setShowHistoryModal] = useState(false);
   const [showCalc, setShowCalc] = useState(false);
+  const [view3dColorMode, setView3dColorMode] = useState<'material' | 'stress'>('material');
+  const [saveFeedback, setSaveFeedback] = useState(false);
 
   const view3dRef = useRef<Structural3DHandle | null>(null);
   const res = useMemo(() => calculateEstimation(inputs), [inputs]);
+  const analysis = useMemo(() => runStructuralAnalysis(inputs, res), [inputs, res]);
   const deferredInputs = useDeferredValue(inputs);
   const deferredRes = useDeferredValue(res);
+  const deferredAnalysis = useDeferredValue(analysis);
 
   // Instant Auto-Save Active Working Draft (Survives browser refresh, phone calls & offline!)
   useEffect(() => {
@@ -130,6 +148,35 @@ export function App() {
       // ignore storage quota
     }
   }, [savedProjects]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(HISTORY_KEY, JSON.stringify(workHistory));
+    } catch {
+      // ignore storage quota
+    }
+  }, [workHistory]);
+
+  // Automatic debounced work history snapshots in localStorage
+  const lastHistorySigRef = useRef<string>('');
+  useEffect(() => {
+    const sig = `${inputs.projectCode}|${inputs.width}|${inputs.length}|${inputs.eaveHeight}|${inputs.buildingType}|${inputs.frameType}|${Math.round(res.grandTotal)}`;
+    if (sig === lastHistorySigRef.current) return;
+    const timer = window.setTimeout(() => {
+      lastHistorySigRef.current = sig;
+      const snapshot: SavedQuotationEntry = {
+        id: `hist-${Date.now()}`,
+        savedAt: new Date().toLocaleString('en-IN'),
+        updatedAtMs: Date.now(),
+        inputs: JSON.parse(JSON.stringify(inputs)) as ProjectInputs,
+        totalSteelTonnes: res.grossBilledSteelTonnes,
+        grandTotal: res.grandTotal,
+        currency: inputs.currency,
+      };
+      setWorkHistory((prev) => [snapshot, ...prev].slice(0, 30));
+    }, 8000);
+    return () => window.clearTimeout(timer);
+  }, [inputs, res.grandTotal, res.grossBilledSteelTonnes]);
 
   const handleUnlock = (e?: React.FormEvent) => {
     e?.preventDefault();
@@ -223,18 +270,57 @@ export function App() {
     setLogoUrl(getBuiltInAssetLogoUrl());
   };
 
+  const buildCurrentEntry = (id?: string): SavedQuotationEntry => ({
+    id: id || `${Date.now()}`,
+    savedAt: new Date().toLocaleString('en-IN'),
+    updatedAtMs: Date.now(),
+    inputs: JSON.parse(JSON.stringify(inputs)) as ProjectInputs,
+    totalSteelTonnes: res.grossBilledSteelTonnes,
+    grandTotal: visibleGrandTotal,
+    currency: inputs.currency,
+  });
+
   const handleSaveProject = () => {
-    const entry: SavedProject = {
-      id: `${Date.now()}`,
-      savedAt: new Date().toLocaleString('en-IN'),
-      inputs: JSON.parse(JSON.stringify(inputs)) as ProjectInputs,
-    };
-    setSavedProjects((prev) => [entry, ...prev].slice(0, 20));
+    if (activeSavedId && savedProjects.some((s) => s.id === activeSavedId)) {
+      const updated = buildCurrentEntry(activeSavedId);
+      setSavedProjects((prev) => [updated, ...prev.filter((x) => x.id !== activeSavedId)]);
+    } else {
+      const entry = buildCurrentEntry();
+      setSavedProjects((prev) => [entry, ...prev].slice(0, 40));
+      setActiveSavedId(entry.id);
+    }
+    setSaveFeedback(true);
+    window.setTimeout(() => setSaveFeedback(false), 1800);
+  };
+
+  const handleSaveAsNewProject = () => {
+    const entry = buildCurrentEntry();
+    setSavedProjects((prev) => [entry, ...prev].slice(0, 40));
+    setActiveSavedId(entry.id);
+  };
+
+  const handleUpdateExistingProject = (id: string) => {
+    const updated = buildCurrentEntry(id);
+    setSavedProjects((prev) => [updated, ...prev.filter((x) => x.id !== id)]);
+    setActiveSavedId(id);
+  };
+
+  const handleContinueSavedEntry = (entry: SavedQuotationEntry) => {
+    // Snapshot current work before switching so nothing is lost
+    const prevSnapshot = buildCurrentEntry(`hist-${Date.now()}`);
+    setWorkHistory((prev) => [prevSnapshot, ...prev].slice(0, 30));
+    setInputs(normalizeProjectInputs(JSON.parse(JSON.stringify(entry.inputs)) as ProjectInputs));
+    if (savedProjects.some((s) => s.id === entry.id)) {
+      setActiveSavedId(entry.id);
+    }
   };
 
   const handleLoadPreset = (key: string) => {
     const preset = PROJECT_PRESETS[key];
     if (preset) {
+      const prevSnapshot = buildCurrentEntry(`hist-${Date.now()}`);
+      setWorkHistory((prev) => [prevSnapshot, ...prev].slice(0, 30));
+      setActiveSavedId(null);
       setInputs(normalizeProjectInputs(JSON.parse(JSON.stringify(preset.inputs)) as ProjectInputs));
     }
   };
@@ -395,20 +481,29 @@ export function App() {
 
           <button
             onClick={handleSaveProject}
-            className="inline-flex items-center gap-1 px-2 py-1.5 text-xs font-medium rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition"
-            title="Save Project"
+            className={`inline-flex items-center gap-1 px-2 py-1.5 text-xs font-medium rounded-lg border transition cursor-pointer ${
+              saveFeedback
+                ? 'bg-emerald-600/25 border-emerald-500 text-emerald-200'
+                : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
+            }`}
+            title={activeSavedId ? 'Update Saved Quotation in LocalStorage' : 'Save Quotation to LocalStorage'}
           >
             <Save className="w-3.5 h-3.5 text-sky-400" />
-            <span className="hidden md:inline">Save</span>
+            <span className="hidden md:inline">{saveFeedback ? 'Saved!' : 'Save'}</span>
           </button>
 
           <button
-            onClick={() => setShowSavedDrawer((v) => !v)}
-            className="inline-flex items-center gap-1 px-2 py-1.5 text-xs font-medium rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition"
-            title="Templates & Saved Projects"
+            onClick={() => setShowHistoryModal(true)}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/40 transition cursor-pointer"
+            title="Open Saved Quotations & LocalStorage Work History"
           >
-            <FolderOpen className="w-3.5 h-3.5 text-amber-400" />
-            <span className="hidden md:inline">Projects</span>
+            <History className="w-3.5 h-3.5" />
+            <span>History</span>
+            {savedProjects.length > 0 && (
+              <span className="px-1.5 py-0.2 rounded-full bg-amber-500 text-slate-950 text-[10px] font-bold">
+                {savedProjects.length}
+              </span>
+            )}
           </button>
 
           <button
@@ -446,54 +541,6 @@ export function App() {
           </button>
         </div>
       </header>
-
-      {/* SAVED PROJECTS & PRESETS DRAWER */}
-      {showSavedDrawer && (
-        <div className="bg-slate-900 border-b border-slate-700 px-3 sm:px-4 py-3 flex flex-wrap items-center justify-between gap-3 z-20 max-h-60 overflow-y-auto">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-semibold text-slate-300 mr-1">Load Preset:</span>
-            {Object.entries(PROJECT_PRESETS).map(([key, p]) => (
-              <button
-                key={key}
-                onClick={() => {
-                  handleLoadPreset(key);
-                  setShowSavedDrawer(false);
-                }}
-                className="px-2.5 py-1 text-xs rounded bg-slate-800 hover:bg-sky-600 text-slate-200 border border-slate-700"
-              >
-                {p.name}
-              </button>
-            ))}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-semibold text-amber-300">Saved on Device:</span>
-            {savedProjects.length === 0 ? (
-              <span className="text-xs text-slate-500">None yet — click Save to store.</span>
-            ) : (
-              savedProjects.map((sp) => (
-                <div key={sp.id} className="inline-flex items-center bg-slate-950 border border-slate-700 rounded-md overflow-hidden">
-                  <button
-                    onClick={() => {
-                      setInputs(normalizeProjectInputs(sp.inputs));
-                      setShowSavedDrawer(false);
-                    }}
-                    className="px-2.5 py-1 text-xs text-slate-200 hover:bg-slate-800"
-                  >
-                    {sp.inputs.projectCode} ({sp.inputs.width}×{sp.inputs.length}m)
-                  </button>
-                  <button
-                    onClick={() => setSavedProjects((prev) => prev.filter((x) => x.id !== sp.id))}
-                    className="px-1.5 py-1 text-slate-500 hover:text-rose-400 hover:bg-slate-800"
-                  >
-                    <Trash2 className="w-3 h-3" />
-                  </button>
-                </div>
-              ))
-            )}
-          </div>
-        </div>
-      )}
 
       {/* MAIN RESPONSIVE WORKSPACE */}
       <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
@@ -571,13 +618,28 @@ export function App() {
             {[
               { id: '3d' as const, label: '3D Structural Model', icon: <Box className="w-4 h-4" /> },
               { id: 'cad' as const, label: '2D AutoCAD & Bolt Plans', icon: <DraftingCompass className="w-4 h-4" /> },
+              {
+                id: 'design' as const,
+                label: 'Design & Check (IS 800)',
+                icon: <Activity className="w-4 h-4" />,
+                badge:
+                  analysis.failCount > 0 ? (
+                    <span className="ml-1 px-1.5 py-0.2 rounded bg-rose-500/25 text-rose-300 border border-rose-500/40 text-[10px] font-bold">
+                      FAIL {analysis.failCount}
+                    </span>
+                  ) : (
+                    <span className="ml-1 px-1.5 py-0.2 rounded bg-emerald-500/25 text-emerald-300 border border-emerald-500/40 text-[10px] font-bold">
+                      PASS
+                    </span>
+                  ),
+              },
               { id: 'bom' as const, label: `BOM (${res.bomItems.length})`, icon: <Layers className="w-4 h-4" /> },
               { id: 'quotation' as const, label: 'Quotation & Cost Estimate', icon: <Calculator className="w-4 h-4" /> },
             ].map((tab) => (
               <button
                 key={tab.id}
                 onClick={() => selectTab(tab.id)}
-                className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-t-lg border-b-2 transition whitespace-nowrap ${
+                className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-t-lg border-b-2 transition whitespace-nowrap cursor-pointer ${
                   activeTab === tab.id
                     ? 'border-sky-400 text-sky-300 bg-slate-950'
                     : 'border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-800/50'
@@ -585,6 +647,7 @@ export function App() {
               >
                 {tab.icon}
                 {tab.label}
+                {'badge' in tab ? tab.badge : null}
               </button>
             ))}
           </div>
@@ -596,10 +659,29 @@ export function App() {
             }`}
           >
             <div className={activeTab === '3d' ? 'flex-1 min-h-0 flex flex-col' : 'hidden'}>
-              <Structural3DView ref={view3dRef} inputs={deferredInputs} res={deferredRes} />
+              <Structural3DView
+                ref={view3dRef}
+                inputs={deferredInputs}
+                res={deferredRes}
+                analysis={deferredAnalysis}
+                colorMode={view3dColorMode}
+                onColorModeChange={setView3dColorMode}
+              />
             </div>
             {activeTab === 'cad' && (
               <CadDrawingsView inputs={deferredInputs} res={deferredRes} logoUrl={logoUrl} onDownloadPdf={handleDownloadPdf} />
+            )}
+            {activeTab === 'design' && (
+              <DesignCheckView
+                inputs={inputs}
+                analysis={analysis}
+                onUpdateInputs={(patch) => setInputs((prev) => normalizeProjectInputs({ ...prev, ...patch }))}
+                onApplyOptimization={(patch) => setInputs((prev) => normalizeProjectInputs({ ...prev, ...patch }))}
+                onOpen3dStressView={() => {
+                  setView3dColorMode('stress');
+                  selectTab('3d');
+                }}
+              />
             )}
             {activeTab === 'bom' && <BomTableView inputs={inputs} res={res} />}
             {activeTab === 'quotation' && (
@@ -619,11 +701,16 @@ export function App() {
       </div>
 
       {/* MOBILE & TABLET BOTTOM NAVIGATION BAR */}
-      <nav className="lg:hidden shrink-0 bg-slate-900 border-t border-slate-800 grid grid-cols-5">
+      <nav className="lg:hidden shrink-0 bg-slate-900 border-t border-slate-800 grid grid-cols-6">
         {[
           { id: 'inputs' as const, label: 'Inputs', icon: <SlidersHorizontal className="w-4 h-4" /> },
           { id: '3d' as const, label: '3D View', icon: <Box className="w-4 h-4" /> },
           { id: 'cad' as const, label: '2D CAD', icon: <DraftingCompass className="w-4 h-4" /> },
+          {
+            id: 'design' as const,
+            label: analysis.failCount > 0 ? `Check(${analysis.failCount})` : 'PASS',
+            icon: <Activity className={`w-4 h-4 ${analysis.failCount > 0 ? 'text-rose-400' : 'text-emerald-400'}`} />,
+          },
           { id: 'bom' as const, label: 'BOM', icon: <Layers className="w-4 h-4" /> },
           { id: 'quotation' as const, label: 'Quote', icon: <Calculator className="w-4 h-4" /> },
         ].map((item) => {
@@ -646,6 +733,49 @@ export function App() {
         })}
       </nav>
       <CalculatorModal open={showCalc} onClose={() => setShowCalc(false)} />
+      <HistoryProjectsModal
+        open={showHistoryModal}
+        onClose={() => setShowHistoryModal(false)}
+        currentInputs={inputs}
+        currentSteelTonnes={res.grossBilledSteelTonnes}
+        currentGrandTotal={visibleGrandTotal}
+        activeSavedId={activeSavedId}
+        savedQuotations={savedProjects}
+        workHistory={workHistory}
+        presets={Object.entries(PROJECT_PRESETS).map(([key, p]) => ({ key, name: p.name, badge: p.badge }))}
+        onContinueEntry={handleContinueSavedEntry}
+        onSaveAsNew={handleSaveAsNewProject}
+        onUpdateExisting={handleUpdateExistingProject}
+        onDeleteSaved={(id) => {
+          setSavedProjects((prev) => prev.filter((x) => x.id !== id));
+          if (activeSavedId === id) setActiveSavedId(null);
+        }}
+        onDeleteHistory={(id) => setWorkHistory((prev) => prev.filter((x) => x.id !== id))}
+        onClearHistory={() => setWorkHistory([])}
+        onPromoteHistory={(entry) => {
+          const promoted: SavedQuotationEntry = {
+            ...entry,
+            id: `${Date.now()}`,
+            savedAt: new Date().toLocaleString('en-IN'),
+            updatedAtMs: Date.now(),
+          };
+          setSavedProjects((prev) => [promoted, ...prev].slice(0, 40));
+          setActiveSavedId(promoted.id);
+        }}
+        onLoadPreset={handleLoadPreset}
+        onImportJson={(entries) => {
+          setSavedProjects((prev) => {
+            const normalized = entries.map((e, i) => ({
+              ...e,
+              id: e.id || `imp-${Date.now()}-${i}`,
+              savedAt: e.savedAt || new Date().toLocaleString('en-IN'),
+              updatedAtMs: e.updatedAtMs || Date.now(),
+              inputs: normalizeProjectInputs(e.inputs),
+            }));
+            return [...normalized, ...prev].slice(0, 50);
+          });
+        }}
+      />
     </div>
   );
 }
