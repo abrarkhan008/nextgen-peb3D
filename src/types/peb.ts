@@ -170,6 +170,21 @@ export interface ProjectInputs {
   rafFlangeWidthMm: number;
   rafFlangeThkMm: number;
 
+  // Custom End Frame / Gable Frame Columns & Rafters (Frame 1 & Frame N)
+  customEndFrameCols?: boolean;
+  endColWebDepthStartMm?: number;
+  endColWebDepthEndMm?: number;
+  endColWebThkMm?: number;
+  endColFlangeWidthMm?: number;
+  endColFlangeThkMm?: number;
+
+  customEndFrameRafters?: boolean;
+  endRafWebDepthStartMm?: number;
+  endRafWebDepthEndMm?: number;
+  endRafWebThkMm?: number;
+  endRafFlangeWidthMm?: number;
+  endRafFlangeThkMm?: number;
+
   // Rafter R2 & Center Rafter Independent Sizing (Taper - Equal - Taper)
   raf2ProfileType?: 'equal' | 'taper';
   raf2WebDepthStartMm?: number;
@@ -193,6 +208,12 @@ export interface ProjectInputs {
   includeWindColumns?: boolean;
   windColumnsPerGable?: number;
   windColumnSection?: string;
+  windColMode?: 'preset' | 'custom';
+  windColCustomDepthMm?: number;
+  windColCustomFlangeMm?: number;
+  windColCustomWebThkMm?: number;
+  windColCustomFlangeThkMm?: number;
+  windColCustomKgPerM?: number;
   windColAnchorBoltsPerCol?: number;
   windColAnchorBoltDiaMm?: BoltDiaMm;
   windColBasePlateLengthMm?: number;
@@ -236,11 +257,20 @@ export interface ProjectInputs {
   girtLinesPerWall: number;
   includeWallGirts?: boolean;
   includeGableGirts?: boolean;
+  includeEaveStruts?: boolean;
   includeTieBeams?: boolean;
   intermediateTieBeamLines?: number;
   eaveStrutProfile: string;
+  tieBeamMode?: 'preset' | 'custom';
+  tieBeamSection?: string;
+  tieBeamCustomSpec?: string;
+  tieBeamCustomDiaOrWidthMm?: number;
+  tieBeamCustomDepthMm?: number;
+  tieBeamCustomThkMm?: number;
+  tieBeamCustomKgPerM?: number;
   bracedBayPairs: number;
   bracings?: BracingItem[];
+  wallBracingTiers?: 'auto' | 1 | 2 | 3;
 
   // Flange Bracing (Raker Angle) Parameters
   flangeBraceMode?: 'preset' | 'custom';
@@ -496,6 +526,9 @@ export interface WindColumnSummary {
   perGableCount: number;
   totalCount: number;
   section: string;
+  isCustom?: boolean;
+  depthMm: number;
+  flangeWidthMm: number;
   boltsPerCol: number;
   boltDiaMm: BoltDiaMm;
   totalBolts: number;
@@ -542,6 +575,7 @@ export interface EstimationResult {
   paintBreakdown: PaintBreakdownItem[];
   resolvedBracings: BracingItem[];
   resolvedTurboVents: TurboVentPositionItem[];
+  wallBracingTierCount: number;
 
   categorySummaries: CategorySummary[];
   totalSteelKg: number; // Net BOM Structural Steel (excluding decking sheets)

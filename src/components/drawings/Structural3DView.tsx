@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { Camera, Eye, EyeOff, Layers, RotateCcw, Sparkles } from 'lucide-react';
 import { isCurveRoofFrame, isMonoSlopeFrame } from '../../engine/pebCalculator';
+import { PURLIN_PROFILES } from '../../engine/presets';
 import type { DesignCheckSummary, EstimationResult, MemberCheckResult, ProjectInputs } from '../../types/peb';
 import {
   createBasePlateAssembly,
@@ -476,12 +477,22 @@ export const Structural3DView = forwardRef<Structural3DHandle, Props>(
     const r2FlT = Math.max(0.022, (inputs.raf2FlangeThkMm ?? inputs.rafFlangeThkMm) / 1000);
     const r2WebT = Math.max(0.016, (inputs.raf2WebThkMm ?? inputs.rafWebThkMm) / 1000);
     const crEndD = Math.max(0.25, (inputs.centerRafterWebDepthEndMm ?? inputs.rafWebDepthEndMm) / 1000);
-    const kneeType = res.rafterChain.kneeJointType;
 
     const includeStiffeners = Boolean(inputs.includeWebStiffeners ?? true);
     const colStfCount = includeStiffeners ? Math.max(1, inputs.colStiffenersPerCol ?? 3) : 0;
     const rafStfCount = includeStiffeners ? Math.max(1, inputs.rafStiffenersPerSide ?? 4) : 0;
     const stfThkM = Math.max(0.016, (inputs.stiffenerThkMm ?? 10) / 1000);
+
+    const kneeType = res.rafterChain.kneeJointType;
+    const roofTopLiftY =
+      hasPitchedRoof && !isMono && !isCurve && !isMultiGable && kneeType === 'top_mount' ? rafD1 * 0.95 : 0;
+    const purlinDepthM = Math.max(0.12, (PURLIN_PROFILES[inputs.purlinProfile]?.depthMm ?? 200) / 1000);
+    const purlinSitOffsetY = rafFlT * 0.5 + purlinDepthM * 0.5 + 0.025;
+    const tieBeamMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(getRatioColorHex(['tie_beam'], 0x38bdf8)),
+      metalness: 0.65,
+      roughness: 0.3,
+    });
 
     const roofYAtX = (xWorld: number) => {
       const xm = xWorld - xLeft;
@@ -514,6 +525,22 @@ export const Structural3DView = forwardRef<Structural3DHandle, Props>(
     // 1. PORTAL FRAMES + MULTI-STOREY COLUMN GRID + STIFFENERS + CONNECTION PLATES
     for (let i = 0; i <= bays; i++) {
       const z = -L / 2 + i * bayLen;
+      const isEndFrame = i === 0 || i === bays;
+      const useEndCol = Boolean(inputs.customEndFrameCols && isEndFrame && !isMultiStorey);
+      const useEndRaf = Boolean(inputs.customEndFrameRafters && isEndFrame && !isMultiStorey);
+
+      const fColD1 = useEndCol ? Math.max(0.2, (inputs.endColWebDepthStartMm ?? inputs.colWebDepthStartMm) / 1000) : colD1;
+      const fColD2 = useEndCol ? Math.max(0.25, (inputs.endColWebDepthEndMm ?? inputs.colWebDepthEndMm) / 1000) : colD2;
+      const fColFlW = useEndCol ? Math.max(0.12, (inputs.endColFlangeWidthMm ?? inputs.colFlangeWidthMm) / 1000) : colFlW;
+      const fColFlT = useEndCol ? Math.max(0.018, (inputs.endColFlangeThkMm ?? inputs.colFlangeThkMm) / 1000) : colFlT;
+      const fColWebT = useEndCol ? Math.max(0.014, (inputs.endColWebThkMm ?? inputs.colWebThkMm) / 1000) : colWebT;
+
+      const fRafD1 = useEndRaf ? Math.max(0.24, (inputs.endRafWebDepthStartMm ?? inputs.rafWebDepthStartMm) / 1000) : rafD1;
+      const fRafD2 = useEndRaf ? Math.max(0.22, (inputs.endRafWebDepthEndMm ?? inputs.rafWebDepthEndMm) / 1000) : rafD2;
+      const fRafFlW = useEndRaf ? Math.max(0.12, (inputs.endRafFlangeWidthMm ?? inputs.rafFlangeWidthMm) / 1000) : rafFlW;
+      const fRafFlT = useEndRaf ? Math.max(0.018, (inputs.endRafFlangeThkMm ?? inputs.rafFlangeThkMm) / 1000) : rafFlT;
+      const fRafWebT = useEndRaf ? Math.max(0.014, (inputs.endRafWebThkMm ?? inputs.rafWebThkMm) / 1000) : rafWebT;
+
       const leftBase = new THREE.Vector3(xLeft, 0, z);
       const leftTop = new THREE.Vector3(xLeft, H, z);
       const rightBase = new THREE.Vector3(xRight, 0, z);
@@ -521,13 +548,13 @@ export const Structural3DView = forwardRef<Structural3DHandle, Props>(
 
       modelGroup.add(
         createTaperedIGirder(
-          leftBase, leftTop, colD1, colD2, colFlW, colFlT, colWebT,
+          leftBase, leftTop, fColD1, fColD2, fColFlW, fColFlT, fColWebT,
           new THREE.Vector3(1, 0, 0), primarySteelMat, colStfCount, stiffenerMat, stfThkM
         )
       );
       modelGroup.add(
         createTaperedIGirder(
-          rightBase, rightTop, colD1, colD2, colFlW, colFlT, colWebT,
+          rightBase, rightTop, fColD1, fColD2, fColFlW, fColFlT, fColWebT,
           new THREE.Vector3(-1, 0, 0), primarySteelMat, colStfCount, stiffenerMat, stfThkM
         )
       );
@@ -535,7 +562,7 @@ export const Structural3DView = forwardRef<Structural3DHandle, Props>(
       for (let ic = 1; ic <= res.interiorColumnLines; ic++) {
         const frac = ic / (res.interiorColumnLines + 1);
         const ix = xLeft + frac * W;
-        const iy = roofYAtX(ix);
+        const iy = roofYAtX(ix) + roofTopLiftY;
         modelGroup.add(createMemberMesh(new THREE.Vector3(ix, 0, z), new THREE.Vector3(ix, iy, z), 0.34, 0.34, primarySteelMat));
         if (showBoltsBase) {
           modelGroup.add(
@@ -554,7 +581,7 @@ export const Structural3DView = forwardRef<Structural3DHandle, Props>(
         for (let s = 0; s < segs; s++) {
           const x1 = xLeft + (s / segs) * W;
           const x2 = xLeft + ((s + 1) / segs) * W;
-          modelGroup.add(createMemberMesh(new THREE.Vector3(x1, roofYAtX(x1), z), new THREE.Vector3(x2, roofYAtX(x2), z), rafD2 * 0.9, rafFlW, primarySteelMat));
+          modelGroup.add(createMemberMesh(new THREE.Vector3(x1, roofYAtX(x1), z), new THREE.Vector3(x2, roofYAtX(x2), z), fRafD2 * 0.9, fRafFlW, primarySteelMat));
         }
       } else if (isMultiGable) {
         const subW = W / gableCount;
@@ -562,8 +589,12 @@ export const Structural3DView = forwardRef<Structural3DHandle, Props>(
           const gx1 = xLeft + g * subW;
           const gxMid = gx1 + subW / 2;
           const gx2 = gx1 + subW;
-          modelGroup.add(createTaperedIGirder(new THREE.Vector3(gx1, H, z), new THREE.Vector3(gxMid, ridgeH, z), rafD1, rafD2, rafFlW, rafFlT, rafWebT, new THREE.Vector3(0.1, -1, 0), primarySteelMat, rafStfCount, stiffenerMat, stfThkM));
-          modelGroup.add(createTaperedIGirder(new THREE.Vector3(gx2, H, z), new THREE.Vector3(gxMid, ridgeH, z), rafD1, rafD2, rafFlW, rafFlT, rafWebT, new THREE.Vector3(-0.1, -1, 0), primarySteelMat, rafStfCount, stiffenerMat, stfThkM));
+          const dirL = new THREE.Vector3(subW / 2, ridgeH - H, 0).normalize();
+          const normL = new THREE.Vector3(dirL.y, -dirL.x, 0).normalize();
+          const dirR = new THREE.Vector3(-subW / 2, ridgeH - H, 0).normalize();
+          const normR = new THREE.Vector3(-dirR.y, dirR.x, 0).normalize();
+          modelGroup.add(createTaperedIGirder(new THREE.Vector3(gx1, H, z), new THREE.Vector3(gxMid, ridgeH, z), fRafD1, fRafD2, fRafFlW, fRafFlT, fRafWebT, normL, primarySteelMat, rafStfCount, stiffenerMat, stfThkM));
+          modelGroup.add(createTaperedIGirder(new THREE.Vector3(gx2, H, z), new THREE.Vector3(gxMid, ridgeH, z), fRafD1, fRafD2, fRafFlW, fRafFlT, fRafWebT, normR, primarySteelMat, rafStfCount, stiffenerMat, stfThkM));
         }
       } else if (isMono) {
         const slopeDir = new THREE.Vector3().subVectors(rightTop, leftTop).normalize();
@@ -573,12 +604,13 @@ export const Structural3DView = forwardRef<Structural3DHandle, Props>(
           const t2 = (p + 1) / partsPerSide;
           const sp1 = leftTop.clone().lerp(rightTop, t1);
           const sp2 = leftTop.clone().lerp(rightTop, t2);
-          const isR2 = p === 1;
-          const d1 = isR2 ? r2D1 : rafD1;
-          const d2 = isR2 ? r2D2 : rafD2;
-          modelGroup.add(createTaperedIGirder(sp1, sp2, d1, d2, isR2 ? r2FlW : rafFlW, isR2 ? r2FlT : rafFlT, isR2 ? r2WebT : rafWebT, inNorm, primarySteelMat, Math.max(1, Math.round(rafStfCount / partsPerSide)), stiffenerMat, stfThkM));
+          const isR2 = !useEndRaf && p === 1;
+          const d1 = isR2 ? r2D1 : fRafD1;
+          const d2 = isR2 ? r2D2 : fRafD2;
+          const segStf = includeStiffeners ? Math.max(1, Math.round(rafStfCount / partsPerSide)) : 0;
+          modelGroup.add(createTaperedIGirder(sp1, sp2, d1, d2, isR2 ? r2FlW : fRafFlW, isR2 ? r2FlT : fRafFlT, isR2 ? r2WebT : fRafWebT, inNorm, primarySteelMat, segStf, stiffenerMat, stfThkM));
           if (showBoltsBase && p > 0 && inputs.connRaf1ToRaf2) {
-            modelGroup.add(createBoltedConnectionPlate(sp1, slopeDir, inNorm, inputs.connRaf1ToRaf2, connPlateMat, boltMat, d1, 'splice', stiffenerMat));
+            modelGroup.add(createBoltedConnectionPlate(sp1, slopeDir, inNorm, inputs.connRaf1ToRaf2, connPlateMat, boltMat, d1, 'splice', stiffenerMat, includeStiffeners));
           }
         }
       } else {
@@ -587,19 +619,22 @@ export const Structural3DView = forwardRef<Structural3DHandle, Props>(
         const crRightX = mainCenterX + centerHalfSpan;
         const crLeftPt = new THREE.Vector3(crLeftX, roofYAtX(crLeftX), z);
         const crRightPt = new THREE.Vector3(crRightX, roofYAtX(crRightX), z);
-        const topLiftY = kneeType === 'top_mount' ? rafD1 * 0.95 : 0;
+        const topLiftY = roofTopLiftY;
 
         const buildSlopeChain = (eavePt: THREE.Vector3, innerEndPt: THREE.Vector3, xDirSign: number) => {
           const eaveStart = eavePt.clone().add(new THREE.Vector3(0, topLiftY, 0));
           const innerTarget = innerEndPt.clone().add(new THREE.Vector3(0, topLiftY, 0));
           const slopeDir = new THREE.Vector3().subVectors(innerTarget, eaveStart).normalize();
-          const inNorm = new THREE.Vector3(xDirSign * 0.1, -1, 0).normalize();
+          const inNorm = (xDirSign > 0
+            ? new THREE.Vector3(slopeDir.y, -slopeDir.x, 0)
+            : new THREE.Vector3(-slopeDir.y, slopeDir.x, 0)
+          ).normalize();
 
           if (showBoltsBase && inputs.connColToRaf1) {
             const cp1Pos = kneeType === 'top_mount'
-              ? eavePt.clone().add(new THREE.Vector3(xDirSign * (colD2 * 0.45), 0.02, 0))
-              : eaveStart.clone().addScaledVector(slopeDir, 0.05);
-            modelGroup.add(createBoltedConnectionPlate(cp1Pos, slopeDir, inNorm, inputs.connColToRaf1, connPlateMat, boltMat, rafD1, kneeType, stiffenerMat));
+              ? eavePt.clone().add(new THREE.Vector3(xDirSign * (fColD2 * 0.5), 0.0, 0))
+              : eaveStart.clone().addScaledVector(slopeDir, 0.02);
+            modelGroup.add(createBoltedConnectionPlate(cp1Pos, slopeDir, inNorm, inputs.connColToRaf1, connPlateMat, boltMat, fRafD1, kneeType, stiffenerMat, includeStiffeners));
           }
 
           const totalSideLen = Math.max(0.1, res.rafterChain.sidePartLengthsM.reduce((a, b) => a + b, 0));
@@ -612,22 +647,23 @@ export const Structural3DView = forwardRef<Structural3DHandle, Props>(
             accFrac = t2;
             const sp1 = eaveStart.clone().lerp(innerTarget, t1);
             const sp2 = eaveStart.clone().lerp(innerTarget, t2);
-            const isR2 = p === 1;
-            const d1 = isR2 ? r2D1 : rafD1;
-            const d2 = isR2 ? r2D2 : rafD2;
+            const isR2 = !useEndRaf && p === 1;
+            const d1 = isR2 ? r2D1 : fRafD1;
+            const d2 = isR2 ? r2D2 : fRafD2;
+            const segStf = includeStiffeners ? Math.max(1, Math.round(rafStfCount / partsPerSide)) : 0;
             modelGroup.add(
               createTaperedIGirder(
-                sp1, sp2, d1, d2, isR2 ? r2FlW : rafFlW, isR2 ? r2FlT : rafFlT, isR2 ? r2WebT : rafWebT, inNorm,
-                primarySteelMat, Math.max(1, Math.round(rafStfCount / partsPerSide)), stiffenerMat, stfThkM
+                sp1, sp2, d1, d2, isR2 ? r2FlW : fRafFlW, isR2 ? r2FlT : fRafFlT, isR2 ? r2WebT : fRafWebT, inNorm,
+                primarySteelMat, segStf, stiffenerMat, stfThkM
               )
             );
             if (showBoltsBase && p > 0 && inputs.connRaf1ToRaf2) {
-              modelGroup.add(createBoltedConnectionPlate(sp1, slopeDir, inNorm, inputs.connRaf1ToRaf2, connPlateMat, boltMat, d1, 'splice', stiffenerMat));
+              modelGroup.add(createBoltedConnectionPlate(sp1, slopeDir, inNorm, inputs.connRaf1ToRaf2, connPlateMat, boltMat, d1, 'splice', stiffenerMat, includeStiffeners));
             }
           }
 
           if (showBoltsBase && inputs.connRaf2ToCenter) {
-            modelGroup.add(createBoltedConnectionPlate(innerTarget, slopeDir, inNorm, inputs.connRaf2ToCenter, connPlateMat, boltMat, r2D2, 'splice', stiffenerMat));
+            modelGroup.add(createBoltedConnectionPlate(innerTarget, slopeDir, inNorm, inputs.connRaf2ToCenter, connPlateMat, boltMat, useEndRaf ? fRafD2 : r2D2, 'splice', stiffenerMat, includeStiffeners));
           }
         };
 
@@ -638,13 +674,17 @@ export const Structural3DView = forwardRef<Structural3DHandle, Props>(
           const crL = crLeftPt.clone().add(new THREE.Vector3(0, topLiftY, 0));
           const crR = crRightPt.clone().add(new THREE.Vector3(0, topLiftY, 0));
           const crPeak = ridgePt.clone().add(new THREE.Vector3(0, topLiftY, 0));
-          modelGroup.add(createTaperedIGirder(crL, crPeak, r2D2, crEndD, rafFlW, rafFlT, rafWebT, new THREE.Vector3(0.08, -1, 0), centerRafterMat, 1, stiffenerMat, stfThkM));
-          modelGroup.add(createTaperedIGirder(crR, crPeak, r2D2, crEndD, rafFlW, rafFlT, rafWebT, new THREE.Vector3(-0.08, -1, 0), centerRafterMat, 1, stiffenerMat, stfThkM));
+          const crDirL = new THREE.Vector3().subVectors(crPeak, crL).normalize();
+          const crNormL = new THREE.Vector3(crDirL.y, -crDirL.x, 0).normalize();
+          const crDirR = new THREE.Vector3().subVectors(crPeak, crR).normalize();
+          const crNormR = new THREE.Vector3(-crDirR.y, crDirR.x, 0).normalize();
+          const crStf = includeStiffeners ? 1 : 0;
+          modelGroup.add(createTaperedIGirder(crL, crPeak, useEndRaf ? fRafD2 : r2D2, crEndD, fRafFlW, fRafFlT, fRafWebT, crNormL, centerRafterMat, crStf, stiffenerMat, stfThkM));
+          modelGroup.add(createTaperedIGirder(crR, crPeak, useEndRaf ? fRafD2 : r2D2, crEndD, fRafFlW, fRafFlT, fRafWebT, crNormR, centerRafterMat, crStf, stiffenerMat, stfThkM));
         }
       }
 
       // Flange Bracing (End Wall Side = 1 Side Only when endWallOneSideFlangeBrace is enabled!)
-      const isEndFrame = i === 0 || i === bays;
       const oneSideEnd = Boolean(inputs.endWallOneSideFlangeBrace ?? true);
       if (showSagFlange && hasPitchedRoof && !isCurve) {
         const fbStep = inputs.flangeBraceRafterInterval ?? 2;
@@ -652,15 +692,15 @@ export const Structural3DView = forwardRef<Structural3DHandle, Props>(
         for (let p = 1; p < purlinLines; p += fbStep) {
           const px = xLeft + (p / purlinLines) * W;
           if (px <= xLeft + 0.4 || px >= xRight - 0.4) continue;
-          const py = roofYAtX(px);
-          const dAtP = rafD1 - (rafD1 - rafD2) * Math.min(1, Math.abs(px - mainCenterX) < W * 0.15 ? 1 : 0.4);
+          const pyTop = roofYAtX(px) + roofTopLiftY + purlinSitOffsetY;
+          const pyBot = roofYAtX(px) + roofTopLiftY - fRafD1 * 0.65;
           const drawNegZ = !isEndFrame || !oneSideEnd || i === bays;
           const drawPosZ = !isEndFrame || !oneSideEnd || i === 0;
           if (drawNegZ) {
-            modelGroup.add(createMemberMesh(new THREE.Vector3(px, py + 0.05, z - 0.28), new THREE.Vector3(px, py - dAtP * 0.9, z), 0.04, 0.04, flangeBraceMat));
+            modelGroup.add(createMemberMesh(new THREE.Vector3(px, pyTop, z - 0.28), new THREE.Vector3(px, pyBot, z), 0.04, 0.04, flangeBraceMat));
           }
           if (drawPosZ) {
-            modelGroup.add(createMemberMesh(new THREE.Vector3(px, py + 0.05, z + 0.28), new THREE.Vector3(px, py - dAtP * 0.9, z), 0.04, 0.04, flangeBraceMat));
+            modelGroup.add(createMemberMesh(new THREE.Vector3(px, pyTop, z + 0.28), new THREE.Vector3(px, pyBot, z), 0.04, 0.04, flangeBraceMat));
           }
         }
       }
@@ -698,17 +738,25 @@ export const Structural3DView = forwardRef<Structural3DHandle, Props>(
       modelGroup.add(createMemberMesh(new THREE.Vector3(xLeft + 0.8, crH + 0.65, 0), new THREE.Vector3(xRight - 0.8, crH + 0.65, 0), 0.45, 0.55, craneMat));
     }
 
-    // 1B. GABLE END WIND COLUMNS + FOOTINGS (Both Front & Rear Gables across Width)
+    // 1B. GABLE END WIND COLUMNS + TOP RAFTER CAP CONNECTIONS + FOOTINGS (Both Front & Rear Gables)
     if (res.windColumnSummary.enabled && res.windColumnSummary.perGableCount > 0) {
       const wcCount = res.windColumnSummary.perGableCount;
+      const wcDepthM = Math.max(0.16, (res.windColumnSummary.depthMm || 250) / 1000);
+      const wcWidthM = Math.max(0.11, (res.windColumnSummary.flangeWidthMm || 125) / 1000);
       for (const gz of [-L / 2, L / 2]) {
         for (let wIdx = 1; wIdx <= wcCount; wIdx++) {
           const wx = xLeft + (wIdx / (wcCount + 1)) * W;
-          const wy = roofYAtX(wx);
-          modelGroup.add(createMemberMesh(new THREE.Vector3(wx, 0, gz), new THREE.Vector3(wx, wy, gz), 0.26, 0.22, centerRafterMat));
+          const wcTopY = roofYAtX(wx) + roofTopLiftY - Math.min(rafD1, rafD2) * 0.35;
+          modelGroup.add(createMemberMesh(new THREE.Vector3(wx, 0, gz), new THREE.Vector3(wx, wcTopY, gz), wcWidthM, wcDepthM, centerRafterMat));
           if (showBoltsBase) {
+            // Top cap & bolted clip plate connecting Wind Column firmly to End Frame Rafter
+            const wcCap = new THREE.Mesh(new THREE.BoxGeometry(wcWidthM + 0.12, 0.024, wcDepthM + 0.12), connPlateMat);
+            wcCap.geometry.userData.disposable = true;
+            wcCap.position.set(wx, wcTopY, gz);
+            modelGroup.add(wcCap);
+
             modelGroup.add(
-              createBasePlateAssembly(wx, gz, 1, 0.24, inputs, footingMat, groutMat, basePlateMat, stiffenerMat, boltMat, {
+              createBasePlateAssembly(wx, gz, 1, wcDepthM, inputs, footingMat, groutMat, basePlateMat, stiffenerMat, boltMat, {
                 isWindCol: true,
                 includeFooting: Boolean(inputs.includeFoundations && (inputs.includeWindColFootings ?? true)),
               })
@@ -718,18 +766,32 @@ export const Structural3DView = forwardRef<Structural3DHandle, Props>(
       }
     }
 
-    // 2. PURLINS, TIE BEAMS, CLEATS, LAPS, GIRTS & SAG RODS
+    // 2. PURLINS (ON TOP OF RAFTER), SEPARATE EAVE STRUTS & PIPE TIE BEAMS, CLEATS, LAPS, GIRTS & SAG RODS
     const purlinLines = hasPitchedRoof ? Math.max(4, Math.ceil(totalW / Math.max(0.8, inputs.purlinSpacingM))) : 0;
+    const includeEaveStruts = Boolean(inputs.includeEaveStruts ?? true) && !isDeckingMode;
     const includeTieBeams = Boolean(inputs.includeTieBeams ?? true);
     if (showPurlins) {
+      if (includeEaveStruts) {
+        modelGroup.add(createMemberMesh(new THREE.Vector3(xLeft - 0.06, H + roofTopLiftY + 0.06, -L / 2), new THREE.Vector3(xLeft - 0.06, H + roofTopLiftY + 0.06, L / 2), 0.10, 0.16, secondaryMat));
+        modelGroup.add(createMemberMesh(new THREE.Vector3(xRight + 0.06, (isMono ? ridgeH : H) + roofTopLiftY + 0.06, -L / 2), new THREE.Vector3(xRight + 0.06, (isMono ? ridgeH : H) + roofTopLiftY + 0.06, L / 2), 0.10, 0.16, secondaryMat));
+      }
       if (includeTieBeams) {
-        modelGroup.add(createMemberMesh(new THREE.Vector3(xLeft, H, -L / 2), new THREE.Vector3(xLeft, H, L / 2), 0.14, 0.14, secondaryMat));
-        modelGroup.add(createMemberMesh(new THREE.Vector3(xRight, isMono ? ridgeH : H, -L / 2), new THREE.Vector3(xRight, isMono ? ridgeH : H, L / 2), 0.14, 0.14, secondaryMat));
+        const tieR = 0.065;
+        const makePipeTie = (tx: number, ty: number) => {
+          const pipeG = new THREE.CylinderGeometry(tieR, tieR, L, 10);
+          pipeG.rotateX(Math.PI / 2);
+          pipeG.userData.disposable = true;
+          const m = new THREE.Mesh(pipeG, tieBeamMat);
+          m.position.set(tx, ty, 0);
+          return m;
+        };
+        modelGroup.add(makePipeTie(xLeft + 0.08, H - 0.12));
+        modelGroup.add(makePipeTie(xRight - 0.08, (isMono ? ridgeH : H) - 0.12));
         const interTie = Math.max(0, Math.min(6, Math.round(inputs.intermediateTieBeamLines ?? 2)));
         for (let t = 1; t <= interTie; t++) {
           const tx = xLeft + (t / (interTie + 1)) * W;
-          const ty = hasPitchedRoof ? roofYAtX(tx) : H;
-          modelGroup.add(createMemberMesh(new THREE.Vector3(tx, ty - 0.08, -L / 2), new THREE.Vector3(tx, ty - 0.08, L / 2), 0.13, 0.13, secondaryMat));
+          const ty = (hasPitchedRoof ? roofYAtX(tx) + roofTopLiftY : H) - Math.max(0.18, rafD2 * 0.45);
+          modelGroup.add(makePipeTie(tx, ty));
         }
       }
 
@@ -738,10 +800,10 @@ export const Structural3DView = forwardRef<Structural3DHandle, Props>(
         const lapLenM = Math.max(0.3, (inputs.purlinLapLengthMm ?? 600) / 1000);
 
         const cleatTotal = (purlinLines - 1) * (bays + 1);
-        const cleatInstGeom = new THREE.BoxGeometry(0.11, 0.12, 0.08);
+        const cleatInstGeom = new THREE.BoxGeometry(0.11, purlinDepthM * 0.72, 0.08);
         cleatInstGeom.userData.disposable = true;
         const cleatInst = new THREE.InstancedMesh(cleatInstGeom, cleatMat, Math.max(1, cleatTotal));
-        const lapInstGeom = new THREE.BoxGeometry(0.09, 0.145, lapLenM);
+        const lapInstGeom = new THREE.BoxGeometry(0.085, purlinDepthM, lapLenM);
         lapInstGeom.userData.disposable = true;
         const lapTotal = includeLaps && bays > 1 ? (purlinLines - 1) * (bays - 1) : 0;
         const lapInst = lapTotal > 0 ? new THREE.InstancedMesh(lapInstGeom, lapMat, lapTotal) : null;
@@ -752,12 +814,12 @@ export const Structural3DView = forwardRef<Structural3DHandle, Props>(
 
         for (let p = 1; p < purlinLines; p++) {
           const px = xLeft + (p / purlinLines) * totalW;
-          const py = roofYAtX(px) + 0.09;
-          modelGroup.add(createMemberMesh(new THREE.Vector3(px, py, -L / 2), new THREE.Vector3(px, py, L / 2), 0.07, 0.13, secondaryMat));
+          const py = roofYAtX(px) + roofTopLiftY + purlinSitOffsetY;
+          modelGroup.add(createMemberMesh(new THREE.Vector3(px, py, -L / 2), new THREE.Vector3(px, py, L / 2), 0.065, purlinDepthM, secondaryMat));
 
           for (let f = 0; f <= bays; f++) {
             const fz = -L / 2 + f * bayLen;
-            dummy.position.set(px, py - 0.04, fz);
+            dummy.position.set(px, py - purlinDepthM * 0.28, fz);
             dummy.updateMatrix();
             cleatInst.setMatrixAt(cIdx++, dummy.matrix);
 
@@ -814,8 +876,8 @@ export const Structural3DView = forwardRef<Structural3DHandle, Props>(
             const sx2 = xLeft + ((s + 1) / sagSegs) * totalW;
             modelGroup.add(
               createMemberMesh(
-                new THREE.Vector3(sx1, roofYAtX(sx1) + 0.09, sz),
-                new THREE.Vector3(sx2, roofYAtX(sx2) + 0.09, sz),
+                new THREE.Vector3(sx1, roofYAtX(sx1) + roofTopLiftY + purlinSitOffsetY, sz),
+                new THREE.Vector3(sx2, roofYAtX(sx2) + roofTopLiftY + purlinSitOffsetY, sz),
                 rodThick,
                 rodThick,
                 sagRodMat
@@ -837,9 +899,10 @@ export const Structural3DView = forwardRef<Structural3DHandle, Props>(
       }
     }
 
-    // 3. USER-CONFIGURED X-BRACING
+    // 3. USER-CONFIGURED X-BRACING (With Multi-Tier Wall Height X-Bracing + Intermediate Struts)
     if (showBracing) {
       const segs = Math.max(2, Math.round(W / 6));
+      const wallTiers = Math.max(1, res.wallBracingTierCount || 1);
       for (const br of res.resolvedBracings) {
         const bi = Math.min(bays, Math.max(1, br.bayIndex)) - 1;
         const z1 = -L / 2 + bi * bayLen;
@@ -849,32 +912,46 @@ export const Structural3DView = forwardRef<Structural3DHandle, Props>(
         const hasRight = br.location === 'roof_and_walls' || br.location === 'both_walls' || br.location === 'right_wall';
 
         if (hasLeft) {
-          modelGroup.add(createMemberMesh(new THREE.Vector3(xLeft, 0, z1), new THREE.Vector3(xLeft, H, z2), 0.06, 0.06, braceMat));
-          modelGroup.add(createMemberMesh(new THREE.Vector3(xLeft, H, z1), new THREE.Vector3(xLeft, 0, z2), 0.06, 0.06, braceMat));
-          if (showBoltsBase) {
-            for (const gp of [
-              new THREE.Vector3(xLeft, 0.14, z1),
-              new THREE.Vector3(xLeft, H - 0.14, z1),
-              new THREE.Vector3(xLeft, 0.14, z2),
-              new THREE.Vector3(xLeft, H - 0.14, z2),
-            ]) {
-              modelGroup.add(createBracingGussetPlate(gp, connPlateMat, boltMat, 'x'));
+          for (let tr = 0; tr < wallTiers; tr++) {
+            const y0 = (tr / wallTiers) * H;
+            const y1 = ((tr + 1) / wallTiers) * H;
+            modelGroup.add(createMemberMesh(new THREE.Vector3(xLeft, y0, z1), new THREE.Vector3(xLeft, y1, z2), 0.06, 0.06, braceMat));
+            modelGroup.add(createMemberMesh(new THREE.Vector3(xLeft, y1, z1), new THREE.Vector3(xLeft, y0, z2), 0.06, 0.06, braceMat));
+            if (tr > 0) {
+              modelGroup.add(createMemberMesh(new THREE.Vector3(xLeft, y0, z1), new THREE.Vector3(xLeft, y0, z2), 0.08, 0.08, tieBeamMat));
+            }
+            if (showBoltsBase) {
+              for (const gp of [
+                new THREE.Vector3(xLeft, y0 + 0.14, z1),
+                new THREE.Vector3(xLeft, y1 - 0.14, z1),
+                new THREE.Vector3(xLeft, y0 + 0.14, z2),
+                new THREE.Vector3(xLeft, y1 - 0.14, z2),
+              ]) {
+                modelGroup.add(createBracingGussetPlate(gp, connPlateMat, boltMat, 'x'));
+              }
             }
           }
         }
         if (hasRight) {
           const rX = isLeanTo ? xOuterRight : xRight;
           const rH = isLeanTo ? ltEaveH : isMono ? ridgeH : H;
-          modelGroup.add(createMemberMesh(new THREE.Vector3(rX, 0, z1), new THREE.Vector3(rX, rH, z2), 0.06, 0.06, braceMat));
-          modelGroup.add(createMemberMesh(new THREE.Vector3(rX, rH, z1), new THREE.Vector3(rX, 0, z2), 0.06, 0.06, braceMat));
-          if (showBoltsBase) {
-            for (const gp of [
-              new THREE.Vector3(rX, 0.14, z1),
-              new THREE.Vector3(rX, rH - 0.14, z1),
-              new THREE.Vector3(rX, 0.14, z2),
-              new THREE.Vector3(rX, rH - 0.14, z2),
-            ]) {
-              modelGroup.add(createBracingGussetPlate(gp, connPlateMat, boltMat, 'x'));
+          for (let tr = 0; tr < wallTiers; tr++) {
+            const y0 = (tr / wallTiers) * rH;
+            const y1 = ((tr + 1) / wallTiers) * rH;
+            modelGroup.add(createMemberMesh(new THREE.Vector3(rX, y0, z1), new THREE.Vector3(rX, y1, z2), 0.06, 0.06, braceMat));
+            modelGroup.add(createMemberMesh(new THREE.Vector3(rX, y1, z1), new THREE.Vector3(rX, y0, z2), 0.06, 0.06, braceMat));
+            if (tr > 0) {
+              modelGroup.add(createMemberMesh(new THREE.Vector3(rX, y0, z1), new THREE.Vector3(rX, y0, z2), 0.08, 0.08, tieBeamMat));
+            }
+            if (showBoltsBase) {
+              for (const gp of [
+                new THREE.Vector3(rX, y0 + 0.14, z1),
+                new THREE.Vector3(rX, y1 - 0.14, z1),
+                new THREE.Vector3(rX, y0 + 0.14, z2),
+                new THREE.Vector3(rX, y1 - 0.14, z2),
+              ]) {
+                modelGroup.add(createBracingGussetPlate(gp, connPlateMat, boltMat, 'x'));
+              }
             }
           }
         }
@@ -882,8 +959,8 @@ export const Structural3DView = forwardRef<Structural3DHandle, Props>(
           for (let s = 0; s < segs; s++) {
             const bx1 = xLeft + (s / segs) * W;
             const bx2 = xLeft + ((s + 1) / segs) * W;
-            modelGroup.add(createMemberMesh(new THREE.Vector3(bx1, roofYAtX(bx1), z1), new THREE.Vector3(bx2, roofYAtX(bx2), z2), 0.05, 0.05, braceMat));
-            modelGroup.add(createMemberMesh(new THREE.Vector3(bx1, roofYAtX(bx1), z2), new THREE.Vector3(bx2, roofYAtX(bx2), z1), 0.05, 0.05, braceMat));
+            modelGroup.add(createMemberMesh(new THREE.Vector3(bx1, roofYAtX(bx1) + roofTopLiftY, z1), new THREE.Vector3(bx2, roofYAtX(bx2) + roofTopLiftY, z2), 0.05, 0.05, braceMat));
+            modelGroup.add(createMemberMesh(new THREE.Vector3(bx1, roofYAtX(bx1) + roofTopLiftY, z2), new THREE.Vector3(bx2, roofYAtX(bx2) + roofTopLiftY, z1), 0.05, 0.05, braceMat));
           }
         }
       }
@@ -1091,20 +1168,21 @@ export const Structural3DView = forwardRef<Structural3DHandle, Props>(
         const slopeRise = ridgeH - H;
         const slopeAngle = Math.atan(slopeRise / (W / 2));
         const slopeLen = Math.hypot(W / 2, slopeRise);
+        const roofSheetLiftY = roofTopLiftY + rafFlT * 0.5 + purlinDepthM + 0.04;
         const leftRoof = makeRoofPanel(slopeLen);
-        leftRoof.position.set(mainCenterX - W / 4, (H + ridgeH) / 2 + 0.18, 0);
+        leftRoof.position.set(mainCenterX - W / 4, (H + ridgeH) / 2 + roofSheetLiftY, 0);
         leftRoof.rotation.z = slopeAngle;
         modelGroup.add(leftRoof);
 
         const rightRoof = makeRoofPanel(slopeLen);
-        rightRoof.position.set(mainCenterX + W / 4, (H + ridgeH) / 2 + 0.18, 0);
+        rightRoof.position.set(mainCenterX + W / 4, (H + ridgeH) / 2 + roofSheetLiftY, 0);
         rightRoof.rotation.z = -slopeAngle;
         modelGroup.add(rightRoof);
 
         const rcGeom = new THREE.BoxGeometry(0.45, 0.08, L + 0.1);
         rcGeom.userData.disposable = true;
         const ridgeCap = new THREE.Mesh(rcGeom, shutterFrameMat);
-        ridgeCap.position.set(mainCenterX, ridgeH + 0.21, 0);
+        ridgeCap.position.set(mainCenterX, ridgeH + roofSheetLiftY + 0.03, 0);
         modelGroup.add(ridgeCap);
       }
 
@@ -1155,7 +1233,7 @@ export const Structural3DView = forwardRef<Structural3DHandle, Props>(
               ? (s % 2 === 0 ? -1 : 1)
               : (s % 2 === 0 ? -1 : 1);
           const xSide = mainCenterX + sideSign * lateralDist;
-          const sy = roofYAtX(xSide) + 0.22;
+          const sy = roofYAtX(xSide) + roofTopLiftY + rafFlT * 0.5 + purlinDepthM + 0.06;
           const sky = new THREE.Mesh(skyGeom, skyMat);
           sky.position.set(xSide, sy, zPos);
           sky.rotation.z = isMono
@@ -1181,7 +1259,7 @@ export const Structural3DView = forwardRef<Structural3DHandle, Props>(
         if (tv.placement === 'left_slope') vx = mainCenterX - (W / 2) * (1 - slopeFrac * 0.85);
         else if (tv.placement === 'right_slope') vx = mainCenterX + (W / 2) * (1 - slopeFrac * 0.85);
 
-        const vy = roofYAtX(vx) + 0.2;
+        const vy = roofYAtX(vx) + roofTopLiftY + rafFlT * 0.5 + purlinDepthM + 0.06;
         const tvMesh = createTurboVentMesh(diaInch, ventMat, curbMat);
         tvMesh.position.set(vx, vy, zPos);
         modelGroup.add(tvMesh);

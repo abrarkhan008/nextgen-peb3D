@@ -6,10 +6,13 @@ import { formatMoneyPlain } from '../utils/format';
 import { getLogoAsPngDataUrl } from '../utils/logoLoader';
 import { renderCadSvg, svgToPngDataUrl, type CadSheetType } from './cadSvgRenderer';
 
+export type PdfCadPackage = 'estimation' | 'fabrication' | 'all';
+
 export async function downloadPdfQuotation(
   inputs: ProjectInputs,
   res: EstimationResult,
-  snapshot3dDataUrl?: string | null
+  snapshot3dDataUrl?: string | null,
+  cadPackage: PdfCadPackage = 'estimation'
 ): Promise<void> {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const money = (n: number) => formatMoneyPlain(n, inputs.currency);
@@ -275,12 +278,23 @@ export async function downloadPdfQuotation(
   });
 
   // =========================================================================
-  // PAGES 3..9: HD LANDSCAPE AUTOCAD DRAWING PACKAGE (3800x2605 ULTRA-CRISP)
+  // HD LANDSCAPE AUTOCAD DRAWING PACKAGE (Estimation = 5 Pages | Fabrication = 2 Pages)
   // =========================================================================
   const isDeckNoRoof = inputs.buildingType === 'decking' && !inputs.includeRoofCladding;
-  const cadSheets: CadSheetType[] = isDeckNoRoof
-    ? ['gad', 'base_plate_plan', 'cross_section', 'bracing_plan', 'side_elevation', 'connections']
-    : ['gad', 'base_plate_plan', 'cross_section', 'bracing_plan', 'purlin_plan', 'side_elevation', 'connections'];
+  const estimationSheets: CadSheetType[] = isDeckNoRoof
+    ? ['gad', 'base_plate_plan', 'cross_section', 'bracing_plan', 'side_elevation']
+    : ['gad', 'base_plate_plan', 'cross_section', 'bracing_plan', 'side_elevation'];
+  const fabricationSheets: CadSheetType[] = ['fab_members', 'fab_connections'];
+  const allSheets: CadSheetType[] = isDeckNoRoof
+    ? ['gad', 'base_plate_plan', 'cross_section', 'bracing_plan', 'side_elevation', 'connections', 'fab_members', 'fab_connections']
+    : ['gad', 'base_plate_plan', 'cross_section', 'bracing_plan', 'purlin_plan', 'side_elevation', 'connections', 'fab_members', 'fab_connections'];
+
+  const cadSheets: CadSheetType[] =
+    cadPackage === 'fabrication'
+      ? fabricationSheets
+      : cadPackage === 'all'
+        ? allSheets
+        : estimationSheets;
   for (const sheetType of cadSheets) {
     doc.addPage('a4', 'landscape');
     const landW = doc.internal.pageSize.getWidth();
@@ -402,5 +416,11 @@ export async function downloadPdfQuotation(
     bodyStyles: { fontSize: 7 },
   });
 
-  doc.save(`${inputs.projectCode || 'NextGen-Prefab'}_Quotation_and_Drawings.pdf`);
+  const suffix =
+    cadPackage === 'fabrication'
+      ? 'Fabrication_2_Pages'
+      : cadPackage === 'all'
+        ? 'Complete_Drawings'
+        : 'Estimation_5_Pages';
+  doc.save(`${inputs.projectCode || 'NextGen-Prefab'}_${suffix}.pdf`);
 }

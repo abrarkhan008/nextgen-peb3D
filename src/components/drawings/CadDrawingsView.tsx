@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Download, Expand, FileCode2, FileText, Image as ImageIcon, Maximize2, Moon, Sun, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { renderCadSvg, svgToPngDataUrl, type CadSheetType, type CadTheme } from '../../exporters/cadSvgRenderer';
 import { downloadDxfFile } from '../../exporters/exportDxf';
+import type { PdfCadPackage } from '../../exporters/exportPdf';
 import type { EstimationResult, ProjectInputs } from '../../types/peb';
 import { getLogoAsPngDataUrl } from '../../utils/logoLoader';
 
@@ -9,20 +10,29 @@ interface Props {
   inputs: ProjectInputs;
   res: EstimationResult;
   logoUrl?: string;
-  onDownloadPdf?: () => void;
+  onDownloadPdf?: (cadPackage?: PdfCadPackage) => void;
 }
 
-const SHEETS: Array<{ id: CadSheetType; label: string; shortLabel: string }> = [
-  { id: 'gad', label: 'A1 GAD Sheet', shortLabel: 'A1 GAD' },
-  { id: 'base_plate_plan', label: '01 · Base Plate & Bolts', shortLabel: '01 Base Plate' },
-  { id: 'cross_section', label: '02 · Cross Section', shortLabel: '02 Section' },
-  { id: 'bracing_plan', label: '03 · Bracing & Tie Beam', shortLabel: '03 Bracing' },
-  { id: 'purlin_plan', label: '04 · Purlin & Sag Rod', shortLabel: '04 Purlin' },
-  { id: 'side_elevation', label: '05 · Side Wall & Shutters', shortLabel: '05 Side Wall' },
-  { id: 'connections', label: '06 · Connections & Flange Bracing', shortLabel: '06 Details' },
+const ESTIMATION_SHEETS: Array<{ id: CadSheetType; label: string; shortLabel: string }> = [
+  { id: 'gad', label: '01 · A1 GAD Overview', shortLabel: '01 GAD' },
+  { id: 'base_plate_plan', label: '02 · Anchor & Base Plates', shortLabel: '02 Base' },
+  { id: 'cross_section', label: '03 · Cross Section & Wind Col', shortLabel: '03 Section' },
+  { id: 'bracing_plan', label: '04 · Roof, Tie Beam & Bracing', shortLabel: '04 Bracing' },
+  { id: 'side_elevation', label: '05 · Side Wall & X-Bracing', shortLabel: '05 Wall' },
+];
+
+const FABRICATION_SHEETS: Array<{ id: CadSheetType; label: string; shortLabel: string }> = [
+  { id: 'fab_members', label: 'FAB-01 · Cut Schedule & Base Templates', shortLabel: 'FAB-01 Members' },
+  { id: 'fab_connections', label: 'FAB-02 · End Plates, Cleats & Ties', shortLabel: 'FAB-02 Conns' },
+];
+
+const ALL_EXTRA_SHEETS: Array<{ id: CadSheetType; label: string; shortLabel: string }> = [
+  { id: 'purlin_plan', label: '06 · Purlin & Sag Rod', shortLabel: '06 Purlin' },
+  { id: 'connections', label: '07 · Connection Details', shortLabel: '07 Details' },
 ];
 
 export function CadDrawingsView({ inputs, res, logoUrl, onDownloadPdf }: Props) {
+  const [cadPurpose, setCadPurpose] = useState<'estimation' | 'fabrication' | 'all'>('estimation');
   const [sheet, setSheet] = useState<CadSheetType>('gad');
   const [theme, setTheme] = useState<CadTheme>('dark');
   const [zoom, setZoom] = useState(1);
@@ -32,22 +42,18 @@ export function CadDrawingsView({ inputs, res, logoUrl, onDownloadPdf }: Props) 
 
   const isDeckNoRoof = inputs.buildingType === 'decking' && !inputs.includeRoofCladding;
   const sheetsList = useMemo(() => {
-    if (isDeckNoRoof) {
-      return [
-        { id: 'gad' as const, label: 'A1 Decking GAD', shortLabel: 'Deck GAD' },
-        { id: 'base_plate_plan' as const, label: '01 · Base Plate & Footings', shortLabel: '01 Base Plate' },
-        { id: 'cross_section' as const, label: '02 · Deck Section & Stairs', shortLabel: '02 Deck Sec' },
-        { id: 'bracing_plan' as const, label: '03 · Floor Beams & Bracing', shortLabel: '03 Beams' },
-        { id: 'side_elevation' as const, label: '04 · Side Framing & Stairs', shortLabel: '04 Side Elev' },
-        { id: 'connections' as const, label: '05 · Decking & Stud Details', shortLabel: '05 Deck Detail' },
-      ];
-    }
-    return SHEETS;
-  }, [isDeckNoRoof]);
+    if (cadPurpose === 'fabrication') return FABRICATION_SHEETS;
+    if (cadPurpose === 'estimation') return ESTIMATION_SHEETS;
+    return [
+      ...ESTIMATION_SHEETS,
+      ...(isDeckNoRoof ? ALL_EXTRA_SHEETS.filter((s) => s.id !== 'purlin_plan') : ALL_EXTRA_SHEETS),
+      ...FABRICATION_SHEETS,
+    ];
+  }, [cadPurpose, isDeckNoRoof]);
 
   useEffect(() => {
     if (!sheetsList.some((s) => s.id === sheet)) {
-      setSheet('gad');
+      setSheet(sheetsList[0]?.id ?? 'gad');
     }
   }, [sheetsList, sheet]);
 
@@ -90,17 +96,36 @@ export function CadDrawingsView({ inputs, res, logoUrl, onDownloadPdf }: Props) 
     <div className="flex flex-col h-full min-h-[420px] bg-slate-950 rounded-xl border border-slate-800 overflow-hidden">
       {/* Top Toolbar (Responsive Mobile/Tablet/Desktop) */}
       <div className="flex flex-col gap-2 px-2.5 sm:px-4 py-2 bg-slate-900 border-b border-slate-800 shrink-0">
-        {/* Scrollable Sheet Selector */}
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-            <span className="px-2 py-0.5 text-[10px] font-bold uppercase rounded bg-sky-500/15 text-sky-300 border border-sky-500/30 shrink-0">
-              {isDeckNoRoof ? 'Decking CAD' : inputs.buildingType === 'multistorey' ? 'Multi-Storey CAD' : 'PEB AutoCAD'}
-            </span>
+        {/* Package Mode Selector + Scrollable Sheet Tabs */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="inline-flex rounded-lg bg-slate-950 p-0.5 border border-slate-700 shrink-0">
+            {[
+              { id: 'estimation' as const, label: 'Estimation (5 Pages)' },
+              { id: 'fabrication' as const, label: 'Fabrication (2 Pages)' },
+              { id: 'all' as const, label: 'All Sheets' },
+            ].map((pm) => (
+              <button
+                key={pm.id}
+                onClick={() => setCadPurpose(pm.id)}
+                className={`px-2.5 py-1 text-[11px] font-semibold rounded-md transition whitespace-nowrap cursor-pointer ${
+                  cadPurpose === pm.id
+                    ? pm.id === 'fabrication'
+                      ? 'bg-amber-600 text-white'
+                      : 'bg-sky-600 text-white'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {pm.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 flex-1">
             {sheetsList.map((s) => (
               <button
                 key={s.id}
                 onClick={() => setSheet(s.id)}
-                className={`px-2.5 py-1.5 text-[11px] sm:text-xs font-medium rounded-md transition whitespace-nowrap shrink-0 ${
+                className={`px-2.5 py-1.5 text-[11px] sm:text-xs font-medium rounded-md transition whitespace-nowrap shrink-0 cursor-pointer ${
                   sheet === s.id
                     ? 'bg-sky-600 text-white shadow'
                     : 'bg-slate-800 hover:bg-slate-700 text-slate-300'
@@ -189,6 +214,26 @@ export function CadDrawingsView({ inputs, res, logoUrl, onDownloadPdf }: Props) 
               <Download className="w-3.5 h-3.5" />
               .SVG
             </button>
+            {onDownloadPdf && (
+              <>
+                <button
+                  onClick={() => onDownloadPdf('estimation')}
+                  className="inline-flex items-center gap-1 px-2 py-1.5 text-[11px] sm:text-xs font-semibold rounded bg-rose-600 hover:bg-rose-500 text-white cursor-pointer"
+                  title="Download Estimation PDF (5 CAD Drawings)"
+                >
+                  <FileText className="w-3.5 h-3.5" />
+                  <span>Est. PDF (5p)</span>
+                </button>
+                <button
+                  onClick={() => onDownloadPdf('fabrication')}
+                  className="inline-flex items-center gap-1 px-2 py-1.5 text-[11px] sm:text-xs font-semibold rounded bg-amber-600 hover:bg-amber-500 text-white cursor-pointer"
+                  title="Download Shop Fabrication PDF (2 CAD Drawings)"
+                >
+                  <FileText className="w-3.5 h-3.5" />
+                  <span>Fab PDF (2p)</span>
+                </button>
+              </>
+            )}
             <button
               onClick={handleDownloadPng}
               className="inline-flex items-center gap-1 px-2 py-1.5 text-[11px] sm:text-xs font-medium rounded bg-sky-600 hover:bg-sky-500 text-white"
@@ -253,11 +298,15 @@ export function CadDrawingsView({ inputs, res, logoUrl, onDownloadPdf }: Props) 
               </button>
               {onDownloadPdf && (
                 <button
-                  onClick={onDownloadPdf}
+                  onClick={() =>
+                    onDownloadPdf(
+                      cadPurpose === 'fabrication' ? 'fabrication' : cadPurpose === 'all' ? 'all' : 'estimation'
+                    )
+                  }
                   className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded bg-rose-600 hover:bg-rose-500 text-white"
                 >
                   <FileText className="w-3.5 h-3.5" />
-                  HD PDF
+                  HD PDF ({cadPurpose === 'fabrication' ? '2p Fab' : cadPurpose === 'all' ? 'All' : '5p Est'})
                 </button>
               )}
               <button

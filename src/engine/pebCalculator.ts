@@ -5,6 +5,7 @@ import {
   PAINT_SYSTEMS,
   PURLIN_CLEAT_PROFILES,
   PURLIN_PROFILES,
+  TIE_BEAM_SECTIONS,
   WIND_COLUMN_SECTIONS,
   normalizeProjectInputs,
 } from './presets';
@@ -330,38 +331,53 @@ export function calculateEstimation(rawInputs: ProjectInputs): EstimationResult 
   };
 
   for (let f = 1; f <= frameCount; f++) {
+    const isEndFrame = f === 1 || f === frameCount;
+    const useEndCol = Boolean(inputs.customEndFrameCols && isEndFrame);
+    const cD1 = useEndCol ? (inputs.endColWebDepthStartMm ?? inputs.colWebDepthStartMm) : inputs.colWebDepthStartMm;
+    const cD2 = useEndCol ? (inputs.endColWebDepthEndMm ?? inputs.colWebDepthEndMm) : inputs.colWebDepthEndMm;
+    const cWT = useEndCol ? (inputs.endColWebThkMm ?? inputs.colWebThkMm) : inputs.colWebThkMm;
+    const cFW = useEndCol ? (inputs.endColFlangeWidthMm ?? inputs.colFlangeWidthMm) : inputs.colFlangeWidthMm;
+    const cFT = useEndCol ? (inputs.endColFlangeThkMm ?? inputs.colFlangeThkMm) : inputs.colFlangeThkMm;
+
+    const cWebKg = useEndCol
+      ? round1(Math.max(0.15, ((cD1 + cD2) / 2 - cFT * 2) / 1000) * (cWT / 1000) * totalBuildingHeightM * STEEL_DENSITY)
+      : colWebKg;
+    const cFlangeKg = useEndCol
+      ? round1((cFW / 1000) * (cFT / 1000) * totalBuildingHeightM * STEEL_DENSITY)
+      : colFlangeKg;
+
     for (const cIdx of [1, 2]) {
-      const mark = `F${f}-C${cIdx}`;
+      const mark = useEndCol ? `EF${f}-C${cIdx}` : `F${f}-C${cIdx}`;
       bomItems.push(
         {
           category: 'main_frames',
           mark,
-          item: 'Column web',
-          specification: `PL ${inputs.colWebThkMm} · D ${inputs.colWebDepthStartMm}→${inputs.colWebDepthEndMm}`,
+          item: useEndCol ? 'End frame column web' : 'Column web',
+          specification: `PL ${cWT} · D ${cD1}→${cD2}`,
           qty: 1,
           lengthEachM: totalBuildingHeightM,
-          kgEach: colWebKg,
-          totalKg: colWebKg,
+          kgEach: cWebKg,
+          totalKg: cWebKg,
         },
         {
           category: 'main_frames',
           mark,
-          item: 'Column outer flange',
-          specification: `PL ${inputs.colFlangeWidthMm}×${inputs.colFlangeThkMm}`,
+          item: useEndCol ? 'End frame column outer flange' : 'Column outer flange',
+          specification: `PL ${cFW}×${cFT}`,
           qty: 1,
           lengthEachM: totalBuildingHeightM,
-          kgEach: colFlangeKg,
-          totalKg: colFlangeKg,
+          kgEach: cFlangeKg,
+          totalKg: cFlangeKg,
         },
         {
           category: 'main_frames',
           mark,
-          item: 'Column inner flange',
-          specification: `PL ${inputs.colFlangeWidthMm}×${inputs.colFlangeThkMm}`,
+          item: useEndCol ? 'End frame column inner flange' : 'Column inner flange',
+          specification: `PL ${cFW}×${cFT}`,
           qty: 1,
           lengthEachM: totalBuildingHeightM,
-          kgEach: colFlangeKg,
-          totalKg: colFlangeKg,
+          kgEach: cFlangeKg,
+          totalKg: cFlangeKg,
         }
       );
     }
@@ -379,7 +395,14 @@ export function calculateEstimation(rawInputs: ProjectInputs): EstimationResult 
       });
     }
 
-    // Side Rafter Parts (R1 Taper, R2 Equal/Taper, R3 per slope side)
+    // Side Rafter Parts (R1 Taper, R2 Equal/Taper, R3 per slope side; supports Custom End Frame Rafters)
+    const useEndRaf = Boolean(inputs.customEndFrameRafters && isEndFrame);
+    const eRafD1 = inputs.endRafWebDepthStartMm ?? inputs.rafWebDepthStartMm;
+    const eRafD2 = inputs.endRafWebDepthEndMm ?? inputs.rafWebDepthEndMm;
+    const eRafWT = inputs.endRafWebThkMm ?? inputs.rafWebThkMm;
+    const eRafFW = inputs.endRafFlangeWidthMm ?? inputs.rafFlangeWidthMm;
+    const eRafFT = inputs.endRafFlangeThkMm ?? inputs.rafFlangeThkMm;
+
     const r2D1 = inputs.raf2WebDepthStartMm ?? Math.round((inputs.rafWebDepthStartMm + inputs.rafWebDepthEndMm) / 2);
     const r2D2 =
       (inputs.raf2ProfileType ?? 'equal') === 'equal'
@@ -393,23 +416,27 @@ export function calculateEstimation(rawInputs: ProjectInputs): EstimationResult 
       for (let p = 0; p < partsPerSide; p++) {
         const partLen = sidePartLengthsM[p] ?? round2(rafterSlopeLengthM / Math.max(1, partsPerSide));
         if (partLen <= 0) continue;
-        const isR2 = p === 1;
-        const dStart = isR2 ? r2D1 : inputs.rafWebDepthStartMm;
-        const dEnd = isR2 ? r2D2 : inputs.rafWebDepthEndMm;
-        const wThk = isR2 ? r2WebT : inputs.rafWebThkMm;
-        const fW = isR2 ? r2FlW : inputs.rafFlangeWidthMm;
-        const fT = isR2 ? r2FlT : inputs.rafFlangeThkMm;
+        const isR2 = !useEndRaf && p === 1;
+        const dStart = useEndRaf ? eRafD1 : isR2 ? r2D1 : inputs.rafWebDepthStartMm;
+        const dEnd = useEndRaf ? eRafD2 : isR2 ? r2D2 : inputs.rafWebDepthEndMm;
+        const wThk = useEndRaf ? eRafWT : isR2 ? r2WebT : inputs.rafWebThkMm;
+        const fW = useEndRaf ? eRafFW : isR2 ? r2FlW : inputs.rafFlangeWidthMm;
+        const fT = useEndRaf ? eRafFT : isR2 ? r2FlT : inputs.rafFlangeThkMm;
 
         const dAvgM = Math.max(0.15, ((dStart + dEnd) / 2 - fT * 2) / 1000);
         const pWebKg = round1(dAvgM * (wThk / 1000) * partLen * STEEL_DENSITY);
         const pFlangeKg = round1((fW / 1000) * (fT / 1000) * partLen * STEEL_DENSITY);
-        const mark = `F${f}-S${side}-R${p + 1}`;
+        const mark = useEndRaf ? `EF${f}-S${side}-R${p + 1}` : `F${f}-S${side}-R${p + 1}`;
         const shapeTag = isR2 ? ((inputs.raf2ProfileType ?? 'equal') === 'equal' ? ' [EQUAL]' : ' [TAPER]') : ' [TAPER]';
         bomItems.push(
           {
             category: 'main_frames',
             mark,
-            item: isCurve ? `Curved rafter part R${p + 1} web` : `Rafter part R${p + 1}${shapeTag} web`,
+            item: useEndRaf
+              ? `End frame rafter R${p + 1} web`
+              : isCurve
+              ? `Curved rafter part R${p + 1} web`
+              : `Rafter part R${p + 1}${shapeTag} web`,
             specification: `PL ${wThk} · D ${dStart}→${dEnd}`,
             qty: 1,
             lengthEachM: partLen,
@@ -419,7 +446,7 @@ export function calculateEstimation(rawInputs: ProjectInputs): EstimationResult 
           {
             category: 'main_frames',
             mark,
-            item: `Rafter part R${p + 1} outer flange`,
+            item: useEndRaf ? `End frame rafter R${p + 1} outer flange` : `Rafter part R${p + 1} outer flange`,
             specification: `PL ${fW}×${fT}`,
             qty: 1,
             lengthEachM: partLen,
@@ -429,7 +456,7 @@ export function calculateEstimation(rawInputs: ProjectInputs): EstimationResult 
           {
             category: 'main_frames',
             mark,
-            item: `Rafter part R${p + 1} inner flange`,
+            item: useEndRaf ? `End frame rafter R${p + 1} inner flange` : `Rafter part R${p + 1} inner flange`,
             specification: `PL ${fW}×${fT}`,
             qty: 1,
             lengthEachM: partLen,
@@ -472,12 +499,22 @@ export function calculateEstimation(rawInputs: ProjectInputs): EstimationResult 
     }
   }
 
-  // Gable End Wind Columns (Front & Rear Gables)
+  // Gable End Wind Columns (Front & Rear Gables — Preset or Custom Built-Up Size, Connected to End Rafter)
   const wcEnabled = Boolean(inputs.includeWindColumns && hasPitchedRoof && !isDeckingMode);
   const wcPerGable = wcEnabled ? Math.max(1, Math.min(8, Math.round(inputs.windColumnsPerGable ?? 2))) : 0;
   const wcTotalCount = wcPerGable * 2;
-  const wcSecKey = inputs.windColumnSection ?? 'ISMB 250';
-  const wcSec = WIND_COLUMN_SECTIONS[wcSecKey] ?? WIND_COLUMN_SECTIONS['ISMB 250'];
+  const wcIsCustom = inputs.windColMode === 'custom';
+  const wcPresetKey = inputs.windColumnSection ?? 'ISMB 250';
+  const wcPreset = WIND_COLUMN_SECTIONS[wcPresetKey] ?? WIND_COLUMN_SECTIONS['ISMB 250'];
+  const wcD = wcIsCustom ? Math.max(150, inputs.windColCustomDepthMm ?? 250) : wcPreset.depthMm;
+  const wcFW = wcIsCustom ? Math.max(100, inputs.windColCustomFlangeMm ?? 125) : wcPreset.widthMm;
+  const wcWT = Math.max(4, inputs.windColCustomWebThkMm ?? 6);
+  const wcFT = Math.max(6, inputs.windColCustomFlangeThkMm ?? 10);
+  const wcCalcKgM = round2(((Math.max(100, wcD - 2 * wcFT) * wcWT + 2 * wcFW * wcFT) / 1e6) * STEEL_DENSITY);
+  const wcKgPerM = wcIsCustom
+    ? Math.max(10, inputs.windColCustomKgPerM && inputs.windColCustomKgPerM > 0 ? inputs.windColCustomKgPerM : wcCalcKgM)
+    : wcPreset.kgPerM;
+  const wcSecLabel = wcIsCustom ? `Custom BU ${wcD}×${wcFW}×${wcWT}/${wcFT}` : wcPresetKey;
   const wcBoltsPerCol = Math.max(4, Math.round(inputs.windColAnchorBoltsPerCol ?? 4));
   const wcBoltDia = inputs.windColAnchorBoltDiaMm ?? 20;
   let wcSteelKg = 0;
@@ -492,17 +529,17 @@ export function calculateEstimation(rawInputs: ProjectInputs): EstimationResult 
       sumWcH += hAtX;
     }
     const avgWcH = round2(sumWcH / wcPerGable);
-    const wcEachKg = round1(avgWcH * wcSec.kgPerM);
+    const wcEachKg = round1(avgWcH * wcKgPerM);
     wcSteelKg = round1(wcTotalCount * wcEachKg);
-    const wcPerimM = (wcSec.depthMm * 2 + wcSec.widthMm * 4) / 1000;
+    const wcPerimM = (wcD * 2 + wcFW * 4) / 1000;
     wcPaintSqm = round1(wcTotalCount * avgWcH * wcPerimM);
     mainSteelSurfaceSqm += wcPaintSqm;
 
     bomItems.push({
       category: 'main_frames',
       mark: 'WC-COL',
-      item: `Gable end wind columns (${wcPerGable} front + ${wcPerGable} rear)`,
-      specification: wcSecKey,
+      item: `Gable end wind columns (${wcPerGable} front + ${wcPerGable} rear, rafter-connected)`,
+      specification: wcSecLabel,
       qty: wcTotalCount,
       lengthEachM: avgWcH,
       kgEach: wcEachKg,
@@ -513,7 +550,10 @@ export function calculateEstimation(rawInputs: ProjectInputs): EstimationResult 
     enabled: wcEnabled,
     perGableCount: wcPerGable,
     totalCount: wcTotalCount,
-    section: wcSecKey,
+    section: wcSecLabel,
+    isCustom: wcIsCustom,
+    depthMm: wcD,
+    flangeWidthMm: wcFW,
     boltsPerCol: wcBoltsPerCol,
     boltDiaMm: wcBoltDia,
     totalBolts: wcTotalCount * wcBoltsPerCol,
@@ -778,26 +818,48 @@ export function calculateEstimation(rawInputs: ProjectInputs): EstimationResult 
     handrailKg: round1(stairHandrailKg),
   };
 
-  // 3. SECONDARY STEEL (Purlins, Girts, Tie Beams/Eave Struts, Canopy Brackets, Roof Monitor, Custom X-Bracing)
+  // 3. SECONDARY STEEL (Separate Eave Struts & Hollow Pipe/Tube Tie Beams, Purlins, Girts, Roof Monitor, Custom X-Bracing)
   const purlinSpec = PURLIN_PROFILES[inputs.purlinProfile] ?? PURLIN_PROFILES['Z200X60X20X3.15'];
   const girtSpec = PURLIN_PROFILES[inputs.girtProfile] ?? PURLIN_PROFILES['Z200X60X20X3.15'];
   const eaveSpec = EAVE_STRUT_PROFILES[inputs.eaveStrutProfile] ?? EAVE_STRUT_PROFILES['C200X75X20X2'];
 
-  const includeTieBeams = Boolean(inputs.includeTieBeams ?? true);
-  const interTieLines = includeTieBeams ? Math.max(0, Math.min(6, Math.round(inputs.intermediateTieBeamLines ?? 2))) : 0;
-  const eaveStrutLines = includeTieBeams ? (isMono ? 2 : 2 + interiorColumnLines + leanToColumnLines) + interTieLines : 0;
-  const eaveStrutQty = bayCount * eaveStrutLines;
+  const includeEaveStruts = Boolean(inputs.includeEaveStruts ?? true) && !isDeckingMode;
+  const eaveLineCount = includeEaveStruts ? (isMono ? 2 : 2 + leanToColumnLines) : 0;
+  const eaveStrutQty = bayCount * eaveLineCount;
   const eaveEachKg = round1(baySpacingM * eaveSpec.kgPerM);
   if (eaveStrutQty > 0) {
     bomItems.push({
       category: 'secondary',
-      mark: 'ES/TB',
-      item: `Eave struts & longitudinal tie beams (${eaveStrutLines} lines)`,
+      mark: 'ES-1',
+      item: `Eave struts (${eaveLineCount} eave lines — C-section)`,
       specification: inputs.eaveStrutProfile,
       qty: eaveStrutQty,
       lengthEachM: baySpacingM,
       kgEach: eaveEachKg,
       totalKg: round1(eaveStrutQty * eaveEachKg),
+    });
+  }
+
+  const includeTieBeams = Boolean(inputs.includeTieBeams ?? true);
+  const tbIsCustom = inputs.tieBeamMode === 'custom';
+  const tbPresetKey = inputs.tieBeamSection ?? 'CHS 114.3X4.5';
+  const tbPreset = TIE_BEAM_SECTIONS[tbPresetKey] ?? TIE_BEAM_SECTIONS['CHS 114.3X4.5'];
+  const tbSpecLabel = tbIsCustom ? (inputs.tieBeamCustomSpec || 'SHS 100×100×4 mm') : tbPreset.spec;
+  const tbKgPerM = tbIsCustom ? Math.max(3, inputs.tieBeamCustomKgPerM ?? 11.73) : tbPreset.kgPerM;
+  const interTieLines = includeTieBeams ? Math.max(0, Math.min(6, Math.round(inputs.intermediateTieBeamLines ?? 2))) : 0;
+  const tieBeamLines = includeTieBeams ? Math.max(1, 2 + interiorColumnLines + interTieLines) : 0;
+  const tieBeamQty = bayCount * tieBeamLines;
+  const tieEachKg = round1(baySpacingM * tbKgPerM);
+  if (tieBeamQty > 0) {
+    bomItems.push({
+      category: 'secondary',
+      mark: 'TIE-BM',
+      item: `Longitudinal pipe / tube tie beams (${tieBeamLines} lines — NOT C-purlin)`,
+      specification: tbSpecLabel,
+      qty: tieBeamQty,
+      lengthEachM: baySpacingM,
+      kgEach: tieEachKg,
+      totalKg: round1(tieBeamQty * tieEachKg),
     });
   }
 
@@ -1029,16 +1091,26 @@ export function calculateEstimation(rawInputs: ProjectInputs): EstimationResult 
     louverAreaSqm: monLouverAreaSqm,
   };
 
-  // X-Bracing (Custom user-editable bay-by-bay list)
+  // X-Bracing (Custom user-editable bay-by-bay list + Height-Based Wall X-Bracing Tiers)
   const resolvedBracings = inputs.bracings ?? [];
+  const wallBracingTierCount =
+    inputs.wallBracingTiers === 1 || inputs.wallBracingTiers === 2 || inputs.wallBracingTiers === 3
+      ? inputs.wallBracingTiers
+      : totalBuildingHeightM > 12
+        ? 3
+        : totalBuildingHeightM > 7.5
+          ? 2
+          : 1;
   const roofDiagSegmentsPerBay = Math.max(4, Math.round(width / 6)) * 2;
   const roofRodLen = round2(Math.sqrt(baySpacingM * baySpacingM + 3.0 * 3.0));
-  const wallRodLen = round2(Math.sqrt(baySpacingM * baySpacingM + eaveHeight * eaveHeight));
+  const tierHeightM = round2(totalBuildingHeightM / wallBracingTierCount);
+  const wallRodLen = round2(Math.sqrt(baySpacingM * baySpacingM + tierHeightM * tierHeightM));
 
   let totalRoofBraceQty = 0;
   let totalRoofBraceKg = 0;
   let totalWallBraceQty = 0;
   let totalWallBraceKg = 0;
+  let totalWallStrutQty = 0;
 
   const roofSpecsUsed = new Set<string>();
   const wallSpecsUsed = new Set<string>();
@@ -1059,9 +1131,12 @@ export function calculateEstimation(rawInputs: ProjectInputs): EstimationResult 
       roofSpecsUsed.add(secInfo.spec);
     }
     if (wallSidesCount > 0) {
-      const q = wallSidesCount * 2;
+      const q = wallSidesCount * 2 * wallBracingTierCount;
       totalWallBraceQty += q;
       totalWallBraceKg += q * wallRodLen * secInfo.kgPerM;
+      if (wallBracingTierCount > 1) {
+        totalWallStrutQty += wallSidesCount * (wallBracingTierCount - 1);
+      }
       wallSpecsUsed.add(secInfo.spec);
     }
   }
@@ -1085,12 +1160,25 @@ export function calculateEstimation(rawInputs: ProjectInputs): EstimationResult 
     bomItems.push({
       category: 'secondary',
       mark: 'WBR',
-      item: `Wall X-bracing (${resolvedBracings.filter((b) => b.location !== 'roof_only').length} bay(s))`,
+      item: `Side wall X-bracing (${wallBracingTierCount} tier${wallBracingTierCount > 1 ? 's' : ''} @ ${tierHeightM}m height)`,
       specification: Array.from(wallSpecsUsed).join(' / ') || 'ROD20',
       qty: totalWallBraceQty,
       lengthEachM: wallRodLen,
       kgEach: round1(totalWallBraceKg / totalWallBraceQty),
       totalKg: totalWallBraceKg,
+    });
+  }
+  if (totalWallStrutQty > 0) {
+    const strutKgEach = round1(baySpacingM * 11.73);
+    bomItems.push({
+      category: 'secondary',
+      mark: 'BR-STRUT',
+      item: `Intermediate wall bracing strut bar (between ${wallBracingTierCount} tiers)`,
+      specification: 'SHS 100×100×4.0 / CHS 88.9 Pipe',
+      qty: totalWallStrutQty,
+      lengthEachM: baySpacingM,
+      kgEach: strutKgEach,
+      totalKg: round1(totalWallStrutQty * strutKgEach),
     });
   }
 
@@ -1215,16 +1303,29 @@ export function calculateEstimation(rawInputs: ProjectInputs): EstimationResult 
     const wcBpW = Math.max(200, inputs.windColBasePlateWidthMm ?? 260);
     const wcBpT = Math.max(10, inputs.windColBasePlateThkMm ?? 16);
     const wcBpEachKg = plateKgCalc(wcBpW, wcBpL, wcBpT);
-    bomItems.push({
-      category: 'connections',
-      mark: 'WC-BP',
-      item: `Wind column base plates (${wcBoltsPerCol}×M${wcBoltDia} anchor bolts)`,
-      specification: `PL ${wcBpL}×${wcBpW}×${wcBpT} mm`,
-      qty: wcTotalCount,
-      lengthEachM: 0,
-      kgEach: wcBpEachKg,
-      totalKg: round1(wcTotalCount * wcBpEachKg),
-    });
+    const wcCapEachKg = plateKgCalc(wcFW + 80, wcD + 60, 12);
+    bomItems.push(
+      {
+        category: 'connections',
+        mark: 'WC-BP',
+        item: `Wind column base plates (${wcBoltsPerCol}×M${wcBoltDia} anchor bolts)`,
+        specification: `PL ${wcBpL}×${wcBpW}×${wcBpT} mm`,
+        qty: wcTotalCount,
+        lengthEachM: 0,
+        kgEach: wcBpEachKg,
+        totalKg: round1(wcTotalCount * wcBpEachKg),
+      },
+      {
+        category: 'connections',
+        mark: 'WC-CAP',
+        item: 'Wind column top cap & rafter connection clip (4-M16 bolts)',
+        specification: `PL ${wcD + 60}×${wcFW + 80}×12 + Clip Angle`,
+        qty: wcTotalCount,
+        lengthEachM: 0,
+        kgEach: wcCapEachKg,
+        totalKg: round1(wcTotalCount * wcCapEachKg),
+      }
+    );
   }
 
   if (inputs.includeBaseStiffeners ?? true) {
@@ -2305,6 +2406,7 @@ export function calculateEstimation(rawInputs: ProjectInputs): EstimationResult 
     paintBreakdown,
     resolvedBracings,
     resolvedTurboVents,
+    wallBracingTierCount,
     categorySummaries,
     totalSteelKg,
     totalSteelTonnes,

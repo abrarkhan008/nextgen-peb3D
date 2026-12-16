@@ -11,6 +11,7 @@ import {
   EAVE_STRUT_PROFILES,
   FLANGE_BRACE_PROFILES,
   PURLIN_PROFILES,
+  TIE_BEAM_SECTIONS,
   WIND_COLUMN_SECTIONS,
 } from './presets';
 import { isCurveRoofFrame, isMonoSlopeFrame } from './pebCalculator';
@@ -296,12 +297,21 @@ export function runStructuralAnalysis(
 
   // 3. Wind Columns
   if (!isDecking && res.windColumnSummary.enabled && res.windColumnSummary.totalCount > 0) {
-    const wcKey = inputs.windColumnSection || 'ISMB 250';
-    const wcProps = calcWindColumnProps(wcKey);
+    const wcIsCustom = inputs.windColMode === 'custom';
+    const wcKey = res.windColumnSummary.section || inputs.windColumnSection || 'ISMB 250';
+    const wcProps = wcIsCustom
+      ? calcBuiltUpSectionProps(
+          inputs.windColCustomDepthMm ?? 250,
+          inputs.windColCustomFlangeMm ?? 125,
+          inputs.windColCustomFlangeThkMm ?? 10,
+          inputs.windColCustomWebThkMm ?? 6,
+        )
+      : calcWindColumnProps(wcKey);
     const wcSpacing = Math.max(3, inputs.width / (res.windColumnSummary.perGableCount + 1));
     const wcH = (eaveH + res.ridgeHeightM) / 2;
     const wcMomentKnm = (1.5 * wind.windwardWallKpa * wcSpacing * wcH * wcH) / 8;
-    const mdWcKnm = (wcProps.zpCm3 * fyHotRolled) / (gammaM0 * 1000);
+    const fyWc = wcIsCustom ? fyPrimary : fyHotRolled;
+    const mdWcKnm = (wcProps.zpCm3 * fyWc) / (gammaM0 * 1000);
     const wcRatio = wcMomentKnm / Math.max(5, mdWcKnm);
     pushCheck({
       id: 'wind-col-gable',
@@ -312,8 +322,8 @@ export function runStructuralAnalysis(
       governingCheck: 'Gable Wind Flexure',
       clause: 'IS 800 Cl. 8.2.1',
       loadCase: 'LC4: 1.5 WL (End Wall)',
-      appliedStressMpa: Math.round((wcRatio * fyHotRolled) / gammaM0),
-      capacityStressMpa: Math.round(fyHotRolled / gammaM0),
+      appliedStressMpa: Math.round((wcRatio * fyWc) / gammaM0),
+      capacityStressMpa: Math.round(fyWc / gammaM0),
       deflectionRatioText: `L/${Math.round(clamp(220 / Math.max(0.25, wcRatio), 90, 480))}`,
     });
   }
@@ -458,7 +468,7 @@ export function runStructuralAnalysis(
   }
 
   // 7. Eave Struts
-  if (!isDecking) {
+  if (!isDecking && (inputs.includeEaveStruts ?? true)) {
     const eKey = inputs.eaveStrutProfile || 'C200X75X20X2';
     const eProps = calcColdFormedProps(eKey);
     const eMomentKnm = (1.5 * wind.windwardWallKpa * 1.4 * bay * bay) / 8;
@@ -481,18 +491,22 @@ export function runStructuralAnalysis(
     });
   }
 
-  // 8. Longitudinal Tie Beams
+  // 8. Longitudinal Tie Beams (Hollow Pipe / SHS / RHS Strut)
   if (inputs.includeTieBeams ?? true) {
     const lines = 2 + (inputs.intermediateTieBeamLines || 0);
-    const tbAreaCm2 = 15.2; // CHS 114.3x4.5 / SHS 100x100x4
+    const tbIsCustom = inputs.tieBeamMode === 'custom';
+    const tbPreset = TIE_BEAM_SECTIONS[inputs.tieBeamSection || 'CHS 114.3X4.5'] ?? TIE_BEAM_SECTIONS['CHS 114.3X4.5'];
+    const tbKgM = tbIsCustom ? Math.max(3, inputs.tieBeamCustomKgPerM ?? 11.73) : tbPreset.kgPerM;
+    const tbLabel = tbIsCustom ? (inputs.tieBeamCustomSpec || 'SHS 100×100×4 mm') : tbPreset.spec;
+    const tbAreaCm2 = tbKgM / 0.785;
     const longitudinalForceKn = (1.5 * wind.windwardWallKpa * (inputs.width * eaveH * 0.35)) / Math.max(2, lines);
     const pdTbKn = (tbAreaCm2 * fyHotRolled * 0.56) / (gammaM0 * 10);
     const tbRatio = longitudinalForceKn / Math.max(10, pdTbKn);
     pushCheck({
       id: 'tie-beam',
       groupKey: 'tie_beam',
-      memberName: `Eave & Intermediate Tie Beams (${lines} Lines)`,
-      section: 'CHS 114.3×4.5mm',
+      memberName: `Pipe / Tube Tie Beams (${lines} Lines)`,
+      section: tbLabel,
       ratio: tbRatio,
       governingCheck: 'Compression Strut (Bracing Drag)',
       clause: 'IS 800 Cl. 7.1.2',
@@ -502,20 +516,21 @@ export function runStructuralAnalysis(
     });
   }
 
-  // 9. X-Bracing
+  // 9. X-Bracing (with multi-tier wall bracing geometry)
   if (res.resolvedBracings.length > 0) {
     const firstBr = res.resolvedBracings[0];
     const brProps = calcBracingProps(firstBr.section);
     const totalWallWindKn = 1.5 * wind.windwardWallKpa * (inputs.width * eaveH * 0.55);
     const bracedBays = Math.max(1, res.resolvedBracings.length);
-    const diagFactor = Math.sqrt(bay * bay + eaveH * eaveH) / Math.max(1, bay);
+    const tierH = eaveH / Math.max(1, res.wallBracingTierCount);
+    const diagFactor = Math.sqrt(bay * bay + tierH * tierH) / Math.max(1, bay);
     const brTensionKn = (totalWallWindKn / (2 * bracedBays)) * diagFactor;
     const tdBrKn = (brProps.areaCm2 * brProps.Fy) / (1.25 * 10);
     const brRatio = brTensionKn / Math.max(5, tdBrKn);
     pushCheck({
       id: 'bracing-x',
       groupKey: 'bracing',
-      memberName: `Roof & Wall X-Bracing (${bracedBays} Braced Bays)`,
+      memberName: `Roof & Wall X-Bracing (${bracedBays} Bays · ${res.wallBracingTierCount} Tier)`,
       section: BRACING_SECTIONS[firstBr.section]?.spec || firstBr.section,
       ratio: brRatio,
       governingCheck: 'Axial Tension Yield/Rupture',

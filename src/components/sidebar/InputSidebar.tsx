@@ -35,6 +35,7 @@ import {
   SHEET_COLOR_SWATCHES,
   SHUTTER_TYPE_LABELS,
   STEEL_COLOR_SWATCHES,
+  TIE_BEAM_SECTIONS,
   WIND_COLUMN_SECTIONS,
   createDefaultBracings,
 } from '../../engine/presets';
@@ -828,6 +829,54 @@ export function InputSidebar({ inputs, res, logoUrl, onChange, onUploadLogo, onR
               <NumInput label="R1 Flange Thk" value={inputs.rafFlangeThkMm} step={1} min={6} onChange={(v) => update('rafFlangeThkMm', v)} />
             </div>
 
+            {/* Custom End Frame Columns & End Frame Rafters (Frame 1 & Frame N) */}
+            <div className="bg-slate-950/75 border border-emerald-500/25 rounded-lg p-2 space-y-2">
+              <div className="grid grid-cols-2 gap-2">
+                <label className="flex items-center justify-between text-[10.5px] font-semibold text-emerald-300 cursor-pointer bg-slate-900 border border-slate-800 rounded px-2 py-1">
+                  <span>Custom End Cols</span>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(inputs.customEndFrameCols)}
+                    onChange={(e) => update('customEndFrameCols', e.target.checked)}
+                    className="accent-emerald-500"
+                  />
+                </label>
+                <label className="flex items-center justify-between text-[10.5px] font-semibold text-sky-300 cursor-pointer bg-slate-900 border border-slate-800 rounded px-2 py-1">
+                  <span>Custom End Rafters</span>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(inputs.customEndFrameRafters)}
+                    onChange={(e) => update('customEndFrameRafters', e.target.checked)}
+                    className="accent-sky-500"
+                  />
+                </label>
+              </div>
+              {inputs.customEndFrameCols && (
+                <div className="space-y-1 pt-1 border-t border-slate-800/80">
+                  <span className="text-[10px] font-semibold text-emerald-200 block">End Frame Columns (Frame 1 &amp; {res.frameCount})</span>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    <NumInput label="End Col D1" value={inputs.endColWebDepthStartMm ?? 320} step={25} min={180} onChange={(v) => update('endColWebDepthStartMm', v)} />
+                    <NumInput label="End Col D2" value={inputs.endColWebDepthEndMm ?? 480} step={25} min={200} onChange={(v) => update('endColWebDepthEndMm', v)} />
+                    <NumInput label="Web Thk" value={inputs.endColWebThkMm ?? 5} step={1} min={4} onChange={(v) => update('endColWebThkMm', v)} />
+                    <NumInput label="Flange W" value={inputs.endColFlangeWidthMm ?? 150} step={10} min={100} onChange={(v) => update('endColFlangeWidthMm', v)} />
+                    <NumInput label="Flange Thk" value={inputs.endColFlangeThkMm ?? 8} step={1} min={6} onChange={(v) => update('endColFlangeThkMm', v)} />
+                  </div>
+                </div>
+              )}
+              {inputs.customEndFrameRafters && (
+                <div className="space-y-1 pt-1 border-t border-slate-800/80">
+                  <span className="text-[10px] font-semibold text-sky-200 block">End Frame Rafters (Frame 1 &amp; {res.frameCount})</span>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    <NumInput label="End Raf D1" value={inputs.endRafWebDepthStartMm ?? 450} step={25} min={200} onChange={(v) => update('endRafWebDepthStartMm', v)} />
+                    <NumInput label="End Raf D2" value={inputs.endRafWebDepthEndMm ?? 320} step={25} min={180} onChange={(v) => update('endRafWebDepthEndMm', v)} />
+                    <NumInput label="Web Thk" value={inputs.endRafWebThkMm ?? 5} step={1} min={4} onChange={(v) => update('endRafWebThkMm', v)} />
+                    <NumInput label="Flange W" value={inputs.endRafFlangeWidthMm ?? 150} step={10} min={100} onChange={(v) => update('endRafFlangeWidthMm', v)} />
+                    <NumInput label="Flange Thk" value={inputs.endRafFlangeThkMm ?? 8} step={1} min={6} onChange={(v) => update('endRafFlangeThkMm', v)} />
+                  </div>
+                </div>
+              )}
+            </div>
+
             {/* RAFTER DIVIDING, R2 (EQUAL/TAPER), CENTER RAFTER & KNEE JOINT */}
             <div className="pt-2 border-t border-slate-800/80 space-y-2">
               <div className="flex items-center justify-between">
@@ -1052,6 +1101,23 @@ export function InputSidebar({ inputs, res, logoUrl, onChange, onUploadLogo, onR
               </div>
               {inputs.includeWindColumns && (
                 <div className="bg-slate-950/75 border border-cyan-500/25 rounded-lg p-2 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] text-cyan-200 font-semibold">Size Mode (Rafter Connected)</span>
+                    <div className="inline-flex rounded bg-slate-900 border border-slate-700 p-0.5">
+                      {(['preset', 'custom'] as const).map((m) => (
+                        <button
+                          key={m}
+                          type="button"
+                          onClick={() => update('windColMode', m)}
+                          className={`px-2 py-0.5 text-[10px] font-semibold rounded ${
+                            (inputs.windColMode ?? 'preset') === m ? 'bg-cyan-600 text-white' : 'text-slate-400'
+                          }`}
+                        >
+                          {m === 'preset' ? 'Standard' : 'Custom BU'}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                   <div className="grid grid-cols-2 gap-1.5">
                     <NumInput
                       label="Cols / Gable"
@@ -1061,21 +1127,39 @@ export function InputSidebar({ inputs, res, logoUrl, onChange, onUploadLogo, onR
                       max={8}
                       onChange={(v) => update('windColumnsPerGable', Math.max(1, Math.min(8, Math.round(v))))}
                     />
-                    <div>
-                      <label className="text-[10px] text-slate-400 block mb-1">Wind Col Section</label>
-                      <select
-                        value={inputs.windColumnSection ?? 'ISMB 250'}
-                        onChange={(e) => update('windColumnSection', e.target.value)}
-                        className="w-full bg-slate-900 border border-slate-700 rounded-lg px-1.5 py-1.5 text-[11px] text-slate-100"
-                      >
-                        {Object.entries(WIND_COLUMN_SECTIONS).map(([k, v]) => (
-                          <option key={k} value={k}>
-                            {v.label}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
+                    {(inputs.windColMode ?? 'preset') === 'preset' ? (
+                      <div>
+                        <label className="text-[10px] text-slate-400 block mb-1">Wind Col Section</label>
+                        <select
+                          value={inputs.windColumnSection ?? 'ISMB 250'}
+                          onChange={(e) => update('windColumnSection', e.target.value)}
+                          className="w-full bg-slate-900 border border-slate-700 rounded-lg px-1.5 py-1.5 text-[11px] text-slate-100"
+                        >
+                          {Object.entries(WIND_COLUMN_SECTIONS).map(([k, v]) => (
+                            <option key={k} value={k}>
+                              {v.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    ) : (
+                      <NumInput
+                        label="Depth (mm)"
+                        value={inputs.windColCustomDepthMm ?? 250}
+                        step={25}
+                        min={150}
+                        onChange={(v) => update('windColCustomDepthMm', v)}
+                      />
+                    )}
                   </div>
+                  {(inputs.windColMode ?? 'preset') === 'custom' && (
+                    <div className="grid grid-cols-4 gap-1.5">
+                      <NumInput label="Flange W" value={inputs.windColCustomFlangeMm ?? 125} step={10} min={90} onChange={(v) => update('windColCustomFlangeMm', v)} />
+                      <NumInput label="Web Thk" value={inputs.windColCustomWebThkMm ?? 6} step={1} min={4} onChange={(v) => update('windColCustomWebThkMm', v)} />
+                      <NumInput label="Flange Thk" value={inputs.windColCustomFlangeThkMm ?? 10} step={1} min={6} onChange={(v) => update('windColCustomFlangeThkMm', v)} />
+                      <NumInput label="kg/m" value={inputs.windColCustomKgPerM ?? 30.8} step={0.5} min={10} onChange={(v) => update('windColCustomKgPerM', v)} />
+                    </div>
+                  )}
                   <div className="grid grid-cols-3 gap-1.5">
                     <NumInput
                       label="Bolts / WC"
@@ -1413,17 +1497,17 @@ export function InputSidebar({ inputs, res, logoUrl, onChange, onUploadLogo, onR
                 )}
               </div>
 
-              {/* Eave Strut / Tie Beam (Include / Remove + Intermediate Tie Lines) */}
-              <div className="bg-slate-950/70 border border-slate-800 rounded-lg p-2 space-y-1.5">
+              {/* Separate Eave Strut (C-Section) & Longitudinal Tie Beams (Pipe / Tube — NOT C-Purlin) */}
+              <div className="bg-slate-950/70 border border-slate-800 rounded-lg p-2 space-y-2">
                 <div className="flex items-center justify-between">
-                  <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-sky-300 cursor-pointer">
+                  <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-amber-300 cursor-pointer">
                     <input
                       type="checkbox"
-                      checked={Boolean(inputs.includeTieBeams ?? true)}
-                      onChange={(e) => update('includeTieBeams', e.target.checked)}
-                      className="accent-sky-500"
+                      checked={Boolean(inputs.includeEaveStruts ?? true)}
+                      onChange={(e) => update('includeEaveStruts', e.target.checked)}
+                      className="accent-amber-500"
                     />
-                    <span>Eave Strut / Tie Beams</span>
+                    <span>Eave Struts (C-Section at Eaves)</span>
                   </label>
                   <button
                     type="button"
@@ -1436,35 +1520,102 @@ export function InputSidebar({ inputs, res, logoUrl, onChange, onUploadLogo, onR
                 </div>
                 {showEaveHelp && (
                   <div className="p-2 rounded-lg bg-sky-950/50 border border-sky-500/30 text-[10.5px] text-sky-100 leading-relaxed">
-                    <strong>Eave Strut / Tie Beam:</strong> Longitudinal steel struts at eaves and intermediate roof lines transferring bracing forces. Uncheck to remove tie beams from 3D, 2D &amp; BOM.
+                    <strong>Eave Struts</strong> run along left &amp; right eaves supporting roof + wall cladding. <strong>Tie Beams</strong> are hollow Pipe / SHS / RHS struts transferring longitudinal bracing forces (separate from C-purlins).
                   </div>
                 )}
-                {(inputs.includeTieBeams ?? true) && (
-                  <div className="grid grid-cols-3 gap-1.5">
-                    <div className="col-span-2">
-                      <label className="text-[10px] text-slate-400 block mb-1">Profile</label>
-                      <select
-                        value={inputs.eaveStrutProfile}
-                        onChange={(e) => update('eaveStrutProfile', e.target.value)}
-                        className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-[11px] text-slate-100"
-                      >
-                        {Object.entries(EAVE_STRUT_PROFILES).map(([k, v]) => (
-                          <option key={k} value={k}>
-                            {v.label}
-                          </option>
+                {(inputs.includeEaveStruts ?? true) && (
+                  <div>
+                    <label className="text-[10px] text-slate-400 block mb-1">Eave Strut Profile</label>
+                    <select
+                      value={inputs.eaveStrutProfile}
+                      onChange={(e) => update('eaveStrutProfile', e.target.value)}
+                      className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-[11px] text-slate-100"
+                    >
+                      {Object.entries(EAVE_STRUT_PROFILES).map(([k, v]) => (
+                        <option key={k} value={k}>
+                          {v.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                <div className="pt-1.5 border-t border-slate-800/80 space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-sky-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(inputs.includeTieBeams ?? true)}
+                        onChange={(e) => update('includeTieBeams', e.target.checked)}
+                        className="accent-sky-500"
+                      />
+                      <span>Tie Beams (Pipe / Tube Struts)</span>
+                    </label>
+                    {(inputs.includeTieBeams ?? true) && (
+                      <div className="inline-flex rounded bg-slate-900 border border-slate-700 p-0.5">
+                        {(['preset', 'custom'] as const).map((m) => (
+                          <button
+                            key={m}
+                            type="button"
+                            onClick={() => update('tieBeamMode', m)}
+                            className={`px-1.5 py-0.5 text-[9.5px] font-semibold rounded ${
+                              (inputs.tieBeamMode ?? 'preset') === m ? 'bg-sky-600 text-white' : 'text-slate-400'
+                            }`}
+                          >
+                            {m === 'preset' ? 'Pipe/SHS' : 'Custom'}
+                          </button>
                         ))}
-                      </select>
-                    </div>
-                    <NumInput
-                      label="Roof Tie Lines"
-                      value={inputs.intermediateTieBeamLines ?? 2}
-                      step={1}
-                      min={0}
-                      max={6}
-                      onChange={(v) => update('intermediateTieBeamLines', Math.max(0, Math.min(6, Math.round(v))))}
-                    />
+                      </div>
+                    )}
                   </div>
-                )}
+                  {(inputs.includeTieBeams ?? true) && (
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {(inputs.tieBeamMode ?? 'preset') === 'preset' ? (
+                        <div className="col-span-2">
+                          <label className="text-[10px] text-slate-400 block mb-1">Tie Beam Section</label>
+                          <select
+                            value={inputs.tieBeamSection ?? 'CHS 114.3X4.5'}
+                            onChange={(e) => update('tieBeamSection', e.target.value)}
+                            className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-[11px] text-slate-100"
+                          >
+                            {Object.entries(TIE_BEAM_SECTIONS).map(([k, v]) => (
+                              <option key={k} value={k}>
+                                {v.label}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      ) : (
+                        <>
+                          <div>
+                            <label className="text-[10px] text-slate-400 block mb-1">Custom Spec</label>
+                            <input
+                              type="text"
+                              value={inputs.tieBeamCustomSpec ?? 'SHS 100×100×4 mm'}
+                              onChange={(e) => update('tieBeamCustomSpec', e.target.value)}
+                              className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-[11px] text-slate-100"
+                            />
+                          </div>
+                          <NumInput
+                            label="kg/m"
+                            value={inputs.tieBeamCustomKgPerM ?? 11.73}
+                            step={0.5}
+                            min={3}
+                            onChange={(v) => update('tieBeamCustomKgPerM', v)}
+                          />
+                        </>
+                      )}
+                      <NumInput
+                        label="Roof Tie Lines"
+                        value={inputs.intermediateTieBeamLines ?? 2}
+                        step={1}
+                        min={0}
+                        max={6}
+                        onChange={(v) => update('intermediateTieBeamLines', Math.max(0, Math.min(6, Math.round(v))))}
+                      />
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
 
@@ -1488,6 +1639,26 @@ export function InputSidebar({ inputs, res, logoUrl, onChange, onUploadLogo, onR
                     Add X-Bracing
                   </button>
                 </div>
+              </div>
+
+              {/* Side Wall X-Bracing Vertical Height Tiers */}
+              <div className="flex items-center justify-between gap-2 bg-slate-950/75 border border-rose-500/20 rounded-lg px-2 py-1.5">
+                <span className="text-[10.5px] text-rose-200 font-medium">
+                  Wall X-Bracing Height ({res.wallBracingTierCount} Tier @ {(res.totalBuildingHeightM / Math.max(1, res.wallBracingTierCount)).toFixed(2)}m)
+                </span>
+                <select
+                  value={String(inputs.wallBracingTiers ?? 'auto')}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    update('wallBracingTiers', v === 'auto' ? 'auto' : (Number(v) as 1 | 2 | 3));
+                  }}
+                  className="bg-slate-900 border border-slate-700 rounded px-1.5 py-0.5 text-[10.5px] text-slate-100"
+                >
+                  <option value="auto">Auto ({res.wallBracingTierCount} Tier)</option>
+                  <option value="1">1 Tier (Full Height)</option>
+                  <option value="2">2 Tiers (+ Mid Strut)</option>
+                  <option value="3">3 Tiers (+2 Struts)</option>
+                </select>
               </div>
 
               {bracingsList.length === 0 ? (

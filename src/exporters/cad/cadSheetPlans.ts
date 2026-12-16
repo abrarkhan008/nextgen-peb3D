@@ -120,17 +120,27 @@ export function renderVerticalPlanPanel(
   }
 
   if (mode === 'bracing_plan') {
-    // Tie Beams / Eave Struts (Only if includeTieBeams is enabled!)
+    // Separate Eave Struts (C-Section at Eaves) & Longitudinal Pipe/Tube Tie Beams (NOT C-Purlin!)
+    const includeEave = Boolean(inputs.includeEaveStruts ?? true);
+    if (includeEave) {
+      for (const ex of [sx, sx + drawW]) {
+        els.push(`<line x1="${ex}" y1="${sy}" x2="${ex}" y2="${sy + drawH}" stroke="${pal.purlin}" stroke-width="1.8"/>`);
+      }
+      els.push(
+        `<text x="${sx + 6}" y="${sy + drawH * 0.85}" text-anchor="middle" fill="${pal.dim}" font-size="5.3" font-weight="700" font-family="${CAD_FONT}" transform="rotate(-90 ${sx + 6} ${sy + drawH * 0.85})">EAVE STRUT ${esc(inputs.eaveStrutProfile)}</text>`
+      );
+    }
     const includeTie = Boolean(inputs.includeTieBeams ?? true);
     if (includeTie) {
+      const tbLabel = inputs.tieBeamMode === 'custom' ? (inputs.tieBeamCustomSpec || 'SHS 100×100×4') : (inputs.tieBeamSection || 'CHS 114.3X4.5');
       const interTie = Math.max(0, Math.min(6, Math.round(inputs.intermediateTieBeamLines ?? 2)));
       const strutLines = Math.max(2, 2 + res.interiorColumnLines + interTie);
       for (let s = 0; s < strutLines; s++) {
         const tx = sx + (s / (strutLines - 1)) * drawW;
-        els.push(`<line x1="${tx}" y1="${sy}" x2="${tx}" y2="${sy + drawH}" stroke="${pal.girt}" stroke-width="1.5"/>`);
+        els.push(`<line x1="${tx}" y1="${sy}" x2="${tx}" y2="${sy + drawH}" stroke="${pal.accent}" stroke-width="1.5" stroke-dasharray="6 2"/>`);
         if (s > 0 && s < strutLines - 1) {
           els.push(
-            `<text x="${tx - 3}" y="${sy + drawH * 0.45}" text-anchor="middle" fill="${pal.ink}" font-size="5.6" font-weight="700" font-family="${CAD_FONT}" transform="rotate(-90 ${tx - 3} ${sy + drawH * 0.45})">TIE BEAM ${esc(inputs.eaveStrutProfile)}</text>`
+            `<text x="${tx - 3}" y="${sy + drawH * 0.45}" text-anchor="middle" fill="${pal.accent}" font-size="5.5" font-weight="700" font-family="${CAD_FONT}" transform="rotate(-90 ${tx - 3} ${sy + drawH * 0.45})">PIPE TIE ${esc(tbLabel)}</text>`
           );
         }
       }
@@ -375,7 +385,8 @@ function renderSingleWallElevation(
     }
   }
 
-  // Wall X-Bracing for this Wall (left = Grid A, right = Grid G)
+  // Wall X-Bracing for this Wall (Multi-Tier Vertical Bracing + Intermediate Strut)
+  const wallTiers = Math.max(1, res.wallBracingTierCount || 1);
   for (const br of res.resolvedBracings) {
     const match =
       br.location === 'roof_and_walls' ||
@@ -387,9 +398,16 @@ function renderSingleWallElevation(
     const visualBi = reversedGrids ? bays - 1 - bi : bi;
     const x1 = startX + (visualBi / bays) * drawW;
     const x2 = startX + ((visualBi + 1) / bays) * drawW;
-    els.push(`<line x1="${x1}" y1="${baseY}" x2="${x2}" y2="${topY}" stroke="${pal.bracing}" stroke-width="1.4"/>`);
-    els.push(`<line x1="${x1}" y1="${topY}" x2="${x2}" y2="${baseY}" stroke="${pal.bracing}" stroke-width="1.4"/>`);
-    els.push(`<text x="${(x1 + x2) / 2}" y="${topY + 11}" text-anchor="middle" fill="${pal.bracing}" font-size="5.8" font-weight="800" font-family="${CAD_FONT}">WALL BRACING ${esc(br.section)}</text>`);
+    for (let tr = 0; tr < wallTiers; tr++) {
+      const y0 = baseY - (tr / wallTiers) * (baseY - topY);
+      const y1 = baseY - ((tr + 1) / wallTiers) * (baseY - topY);
+      els.push(`<line x1="${x1}" y1="${y0}" x2="${x2}" y2="${y1}" stroke="${pal.bracing}" stroke-width="1.4"/>`);
+      els.push(`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y0}" stroke="${pal.bracing}" stroke-width="1.4"/>`);
+      if (tr > 0) {
+        els.push(`<line x1="${x1}" y1="${y0}" x2="${x2}" y2="${y0}" stroke="${pal.accent}" stroke-width="1.6"/>`);
+      }
+    }
+    els.push(`<text x="${(x1 + x2) / 2}" y="${topY + 11}" text-anchor="middle" fill="${pal.bracing}" font-size="5.6" font-weight="800" font-family="${CAD_FONT}">${wallTiers}T BRACING ${esc(br.section)}</text>`);
   }
 
   // Rolling Shutters / Doors / Windows on this Wall

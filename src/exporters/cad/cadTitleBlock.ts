@@ -72,6 +72,16 @@ export function renderTitleBlockSidebar(
       dwgNo: `${inputs.projectCode}-SS-AP-06-R0`,
       scale: '1:10 / NTS',
     },
+    fab_members: {
+      title: 'SHOP FABRICATION 01 — MEMBERS, WIND COLS & BASE PLATES',
+      dwgNo: `${inputs.projectCode}-FAB-01-R0`,
+      scale: '1:50 / 1:10',
+    },
+    fab_connections: {
+      title: 'SHOP FABRICATION 02 — CONNECTION PLATES, CLEATS & BRACING',
+      dwgNo: `${inputs.projectCode}-FAB-02-R0`,
+      scale: '1:10 / NTS',
+    },
   };
   const meta = sheetMeta[sheet];
 

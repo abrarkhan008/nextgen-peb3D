@@ -94,7 +94,8 @@ export function createBoltedConnectionPlate(
   boltMat: THREE.Material,
   depthM?: number,
   mountMode: KneeJointType | 'splice' = 'splice',
-  stiffenerMat?: THREE.Material
+  stiffenerMat?: THREE.Material,
+  includeEndStiffeners = true
 ): THREE.Group {
   const grp = new THREE.Group();
   const uAxis = axisDir.clone().normalize();
@@ -148,12 +149,14 @@ export function createBoltedConnectionPlate(
     heelMesh.position.copy(pos).add(new THREE.Vector3(0, singlePT * 1.5 + 0.004, 0));
     grp.add(heelMesh);
 
-    // Dual triangular/rib knee stiffeners under cap plate & on rafter heel extension
-    for (const sx of [-pH * 0.42, pH * 0.42]) {
-      const rib = new THREE.Mesh(UNIT_BOX, stfM);
-      rib.scale.set(0.08, 0.13, 0.014);
-      rib.position.set(pos.x + sx, pos.y + pT + 0.065, pos.z);
-      grp.add(rib);
+    // Dual triangular/rib knee stiffeners under cap plate & on rafter heel extension (only when stiffeners ON)
+    if (includeEndStiffeners) {
+      for (const sx of [-pH * 0.42, pH * 0.42]) {
+        const rib = new THREE.Mesh(UNIT_BOX, stfM);
+        rib.scale.set(0.08, 0.13, 0.014);
+        rib.position.set(pos.x + sx, pos.y + pT + 0.065, pos.z);
+        grp.add(rib);
+      }
     }
 
     const cols = Math.max(2, Math.min(6, Math.ceil(spec.boltCount / 2)));
@@ -187,27 +190,29 @@ export function createBoltedConnectionPlate(
   plateB.position.copy(centerPos).addScaledVector(uAxis, singlePT * 0.5 + 0.002);
   grp.add(plateB);
 
-  // Extended end-plate tension flange stiffener ribs on both mating faces
-  for (const sgnN of [-1, 1]) {
-    for (const sgnU of [-1, 1]) {
-      const stf = new THREE.Mesh(UNIT_BOX, stfM);
-      stf.scale.set(0.095, 0.11, 0.014);
-      stf.quaternion.copy(quat);
-      stf.position
-        .copy(centerPos)
-        .addScaledVector(n, sgnN * (pH * 0.43))
-        .addScaledVector(uAxis, sgnU * (singlePT + 0.056));
-      grp.add(stf);
+  // Extended end-plate tension flange stiffener ribs on both mating faces (strictly conditional on includeEndStiffeners)
+  if (includeEndStiffeners) {
+    for (const sgnN of [-1, 1]) {
+      for (const sgnU of [-1, 1]) {
+        const stf = new THREE.Mesh(UNIT_BOX, stfM);
+        stf.scale.set(0.095, 0.11, 0.014);
+        stf.quaternion.copy(quat);
+        stf.position
+          .copy(centerPos)
+          .addScaledVector(n, sgnN * (pH * 0.43))
+          .addScaledVector(uAxis, sgnU * (singlePT + 0.056));
+        grp.add(stf);
+      }
     }
-  }
 
-  // Extra diagonal knee haunch gusset rib when connecting Column to Rafter (side_mount)
-  if (mountMode === 'side_mount') {
-    const haunchStf = new THREE.Mesh(UNIT_BOX, stfM);
-    haunchStf.scale.set(0.16, 0.014, pW * 0.78);
-    haunchStf.quaternion.copy(quat);
-    haunchStf.position.copy(centerPos).addScaledVector(n, pH * 0.36).addScaledVector(uAxis, singlePT + 0.09);
-    grp.add(haunchStf);
+    // Extra diagonal knee haunch gusset rib when connecting Column to Rafter (side_mount)
+    if (mountMode === 'side_mount') {
+      const haunchStf = new THREE.Mesh(UNIT_BOX, stfM);
+      haunchStf.scale.set(0.16, 0.014, pW * 0.78);
+      haunchStf.quaternion.copy(quat);
+      haunchStf.position.copy(centerPos).addScaledVector(n, pH * 0.36).addScaledVector(uAxis, singlePT + 0.09);
+      grp.add(haunchStf);
+    }
   }
 
   const rows = Math.max(2, Math.min(10, Math.ceil(spec.boltCount / 2)));

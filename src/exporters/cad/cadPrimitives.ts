@@ -9,7 +9,9 @@ export type CadSheetType =
   | 'bracing_plan'
   | 'purlin_plan'
   | 'side_elevation'
-  | 'connections';
+  | 'connections'
+  | 'fab_members'
+  | 'fab_connections';
 
 export type CadTheme = 'dark' | 'print';
 

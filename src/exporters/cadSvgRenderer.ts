@@ -22,6 +22,7 @@ import {
   renderPurlinSheetDetailsColumn,
   renderSideElevationDetailsBottom,
 } from './cad/cadSheetDetails';
+import { renderFabConnectionsSheet, renderFabMembersSheet } from './cad/cadSheetFabrication';
 import {
   renderDualSideElevationPanel,
   renderPlanViewport,
@@ -118,6 +119,10 @@ export function renderCadSvg(
     const botH = DRAW_H - 8 - topH;
     els.push(renderDualSideElevationPanel(inputs, res, pal, DRAW_X, DRAW_Y, DRAW_W, topH));
     els.push(renderSideElevationDetailsBottom(inputs, res, pal, DRAW_X, DRAW_Y + topH + 8, DRAW_W, botH));
+  } else if (sheet === 'fab_members') {
+    els.push(renderFabMembersSheet(inputs, res, pal, DRAW_X, DRAW_Y, DRAW_W, DRAW_H));
+  } else if (sheet === 'fab_connections') {
+    els.push(renderFabConnectionsSheet(inputs, res, pal, DRAW_X, DRAW_Y, DRAW_W, DRAW_H));
   } else {
     els.push(renderConnectionsFullSheet(inputs, res, pal, DRAW_X, DRAW_Y, DRAW_W, DRAW_H));
   }

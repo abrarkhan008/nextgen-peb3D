@@ -583,6 +583,29 @@ export function renderCrossSectionViewport(
     els.push(cadLevelDatum(midX - 54, baseY - 2, '+0.50m Lvl (Bottom of Base Plate)', 'FROM NGL', pal));
   }
 
+  // Draw Gable End Wind Columns inside Section / Gable Elevation (Extending cleanly to Rafter + Top Cap WC-CAP)
+  if (!isDeckNoRoof && res.windColumnSummary.enabled && res.windColumnSummary.perGableCount > 0) {
+    const wcN = res.windColumnSummary.perGableCount;
+    for (let wIdx = 1; wIdx <= wcN; wIdx++) {
+      const wxM = (wIdx / (wcN + 1)) * mainW;
+      const wx = startX + wxM * scale;
+      const wTopH = roofHeightAtX(wxM, inputs, res);
+      const wTopY = baseY - wTopH * scale + rafD1 * 0.35;
+      els.push(`<line x1="${wx}" y1="${baseY}" x2="${wx}" y2="${wTopY}" stroke="${pal.accent}" stroke-width="1.4" stroke-dasharray="6 2"/>`);
+      // Top cap plate connecting wind column directly into end-frame rafter soffit
+      els.push(`<rect x="${wx - 5}" y="${wTopY - 2}" width="10" height="4" fill="${pal.heavy}" stroke="${pal.ink}" stroke-width="0.6"/>`);
+      if (!compact && wIdx === 1) {
+        els.push(
+          cadLeader(wx, (baseY + wTopY) / 2, wx + 18, baseY - 38, 16, [
+            `WIND COL WC-1 (${wcN}/GABLE)`,
+            `${res.windColumnSummary.section}`,
+            `RAFTER CONN: WC-CAP`,
+          ], pal, { fontSize: 5.5, color: pal.accent })
+        );
+      }
+    }
+  }
+
   // Vertical Height Chains
   els.push(cadDimV(startX - 34, baseY, eaveY, `${Math.round(H * 1000)} (CLEAR HEIGHT)`, pal, { side: 'left', fontSize: compact ? 6.4 : 7 }));
   els.push(cadDimV(mainRightX + 34, baseY, ridgeY, `${Math.round(ridgeH * 1000)} (RIDGE HEIGHT)`, pal, { side: 'right', fontSize: compact ? 6.4 : 7 }));
@@ -600,7 +623,7 @@ export function renderCrossSectionViewport(
   return els.join('\n');
 }
 
-function renderEndPlateDetailsCluster(
+export function renderEndPlateDetailsCluster(
   inputs: ProjectInputs,
   res: EstimationResult,
   pal: CadPalette,
@@ -657,7 +680,9 @@ function renderEndPlateDetailsCluster(
     els.push(cadDimH(xs[xs.length - 1], x + pW, y - 9, '50', pal, { fontSize: 5.5 }));
 
     els.push(cadDimV(x + pW + 14, y, y + pH, `${spec.plateWidthMm}`, pal, { extFromX: x + pW, side: 'right', fontSize: 6.4 }));
-    els.push(cadLeader(pcx, y + pH - 8, pcx + 12, y + pH + 22, 16, [`STIFFENER ${stfThk}mm Thk. (TYP)`], pal, { fontSize: 6 }));
+    if (inputs.includeWebStiffeners ?? true) {
+      els.push(cadLeader(pcx, y + pH - 8, pcx + 12, y + pH + 22, 16, [`STIFFENER ${stfThk}mm Thk. (TYP)`], pal, { fontSize: 6 }));
+    }
     els.push(cadUnderlinedTitle(px0 + pw / 2, py0 + ph - 10, title, pal, 8.2));
   };
 
@@ -696,7 +721,9 @@ function renderEndPlateDetailsCluster(
   for (let r = 0; r < boltYs.length - 1; r++) {
     els.push(cadDimV(px + pW + 9, boltYs[r], boltYs[r + 1], `${pitchH}`, pal, { side: 'right', fontSize: 5.4 }));
   }
-  els.push(cadLeader(pcx, py + 18, px - 10, py + 54, -22, [`STIFFENER ${stfThk}mm Thk.`, `(TYP)`], pal, { fontSize: 6 }));
+  if (inputs.includeWebStiffeners ?? true) {
+    els.push(cadLeader(pcx, py + 18, px - 10, py + 54, -22, [`STIFFENER ${stfThk}mm Thk.`, `(TYP)`], pal, { fontSize: 6 }));
+  }
   els.push(cadUnderlinedTitle(sx0 + sw / 2, oy + boxH - 10, 'DETAIL OF SP-1', pal, 8.5));
 
   return els.join('\n');
@@ -745,7 +772,9 @@ function renderRakerAngleDetailsColumn(
 
   els.push(cadLeader(cx1 + 10, purlinY + 8, cx1 + 48, purlinY - 26, 26, ['4Nos.-12Ø BOLT(Gr.8.8)', 'W/14Ø HOLES', 'CLEAT PLATE 6mm Thk.'], pal, { fontSize: 6.1 }));
   els.push(cadLeader(cx1 + 108, purlinY + 12, cx1 + 142, purlinY + 26, 18, ['Z-PURLIN (TYP.)'], pal, { fontSize: 6.1 }));
-  els.push(cadLeader(cx1 - 6, rafTopY + 18, cx1 - 66, purlinY - 24, -24, ['STIFFENER', `100×${inputs.stiffenerThkMm ?? 8}mm Thk.`], pal, { fontSize: 6.1 }));
+  if (inputs.includeWebStiffeners ?? true) {
+    els.push(cadLeader(cx1 - 6, rafTopY + 18, cx1 - 66, purlinY - 24, -24, ['STIFFENER', `100×${inputs.stiffenerThkMm ?? 8}mm Thk.`], pal, { fontSize: 6.1 }));
+  }
   els.push(cadLeader(lapL + 6, purlinY + 22, lapL - 42, purlinY + 6, -24, ['2Nos.-12Ø BOLT(Gr.8.8)', 'W/14Ø HOLES (TYP.)'], pal, { fontSize: 6 }));
   els.push(cadLeader(cx1 - 50, rafTopY + 46, cx1 - 98, rafBotY + 4, -26, ['RAKER ANGLE', `${rakerProfile} (TYP.)`, '1Nos.-12Ø BOLT(Gr.8.8) ON EACH END'], pal, { fontSize: 6 }));
   els.push(cadLeader(cx1 + 22, rafBotY - 4, cx1 + 60, rafBotY + 6, 22, ['GUSSET PLATE 6mm Thk.', 'RAFTER BOTTOM FLANGE'], pal, { fontSize: 6 }));

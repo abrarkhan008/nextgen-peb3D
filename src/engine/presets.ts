@@ -315,6 +315,15 @@ export const EAVE_STRUT_PROFILES: Record<string, { label: string; kgPerM: number
   'C250X75X20X3.0': { label: 'C250×75×20×3.0 mm (9.80 kg/m)', kgPerM: 9.80 },
 };
 
+export const TIE_BEAM_SECTIONS: Record<string, { label: string; spec: string; kgPerM: number; sizeMm: number }> = {
+  'CHS 88.9X4.0': { label: 'CHS Ø88.9×4.0 Pipe (8.38 kg/m)', spec: 'CHS Ø88.9×4.0 mm Pipe', kgPerM: 8.38, sizeMm: 89 },
+  'CHS 114.3X4.5': { label: 'CHS Ø114.3×4.5 Pipe (12.2 kg/m)', spec: 'CHS Ø114.3×4.5 mm Pipe', kgPerM: 12.2, sizeMm: 114 },
+  'CHS 139.7X4.5': { label: 'CHS Ø139.7×4.5 Pipe (15.0 kg/m)', spec: 'CHS Ø139.7×4.5 mm Pipe', kgPerM: 15.0, sizeMm: 140 },
+  'SHS 100X100X4': { label: 'SHS 100×100×4.0 Tube (11.7 kg/m)', spec: 'SHS 100×100×4.0 mm Tube', kgPerM: 11.73, sizeMm: 100 },
+  'SHS 120X120X5': { label: 'SHS 120×120×5.0 Tube (17.5 kg/m)', spec: 'SHS 120×120×5.0 mm Tube', kgPerM: 17.5, sizeMm: 120 },
+  'RHS 150X75X4': { label: 'RHS 150×75×4.0 Tube (13.3 kg/m)', spec: 'RHS 150×75×4.0 mm Tube', kgPerM: 13.3, sizeMm: 150 },
+};
+
 export function createDefaultBracings(bayCount: number, pairs = 2): BracingItem[] {
   const bays = Math.max(1, Math.round(bayCount));
   const list: BracingItem[] = [
@@ -382,6 +391,34 @@ export function normalizeProjectInputs(raw: ProjectInputs): ProjectInputs {
     includeWindColumns: raw.includeWindColumns ?? (raw.buildingType === 'peb' && w >= 12),
     windColumnsPerGable: raw.windColumnsPerGable ?? (w >= 28 ? 3 : w >= 16 ? 2 : 1),
     windColumnSection: raw.windColumnSection ?? (w >= 26 ? 'ISMB 300' : 'ISMB 250'),
+    windColMode: raw.windColMode ?? 'preset',
+    windColCustomDepthMm: raw.windColCustomDepthMm ?? 250,
+    windColCustomFlangeMm: raw.windColCustomFlangeMm ?? 125,
+    windColCustomWebThkMm: raw.windColCustomWebThkMm ?? 6,
+    windColCustomFlangeThkMm: raw.windColCustomFlangeThkMm ?? 10,
+    windColCustomKgPerM: raw.windColCustomKgPerM ?? 30.8,
+    customEndFrameCols: raw.customEndFrameCols ?? false,
+    endColWebDepthStartMm: raw.endColWebDepthStartMm ?? Math.max(250, Math.round(colWebStart * 0.78)),
+    endColWebDepthEndMm: raw.endColWebDepthEndMm ?? Math.max(300, Math.round(colWebEnd * 0.72)),
+    endColWebThkMm: raw.endColWebThkMm ?? raw.colWebThkMm ?? 5,
+    endColFlangeWidthMm: raw.endColFlangeWidthMm ?? Math.max(125, Math.round(colFlangeW * 0.85)),
+    endColFlangeThkMm: raw.endColFlangeThkMm ?? Math.max(8, (raw.colFlangeThkMm || 10) - 2),
+    customEndFrameRafters: raw.customEndFrameRafters ?? false,
+    endRafWebDepthStartMm: raw.endRafWebDepthStartMm ?? Math.max(300, Math.round(rafWebStart * 0.72)),
+    endRafWebDepthEndMm: raw.endRafWebDepthEndMm ?? Math.max(250, Math.round(rafWebEnd * 0.75)),
+    endRafWebThkMm: raw.endRafWebThkMm ?? raw.rafWebThkMm ?? 5,
+    endRafFlangeWidthMm: raw.endRafFlangeWidthMm ?? Math.max(125, Math.round(rafFlangeW * 0.85)),
+    endRafFlangeThkMm: raw.endRafFlangeThkMm ?? Math.max(8, (raw.rafFlangeThkMm || 12) - 2),
+    includeEaveStruts: raw.includeEaveStruts ?? true,
+    includeTieBeams: raw.includeTieBeams ?? true,
+    tieBeamMode: raw.tieBeamMode ?? 'preset',
+    tieBeamSection: raw.tieBeamSection ?? 'CHS 114.3X4.5',
+    tieBeamCustomSpec: raw.tieBeamCustomSpec ?? 'SHS 100×100×4 mm',
+    tieBeamCustomDiaOrWidthMm: raw.tieBeamCustomDiaOrWidthMm ?? 100,
+    tieBeamCustomDepthMm: raw.tieBeamCustomDepthMm ?? 100,
+    tieBeamCustomThkMm: raw.tieBeamCustomThkMm ?? 4,
+    tieBeamCustomKgPerM: raw.tieBeamCustomKgPerM ?? 11.73,
+    wallBracingTiers: raw.wallBracingTiers ?? 'auto',
     windColAnchorBoltsPerCol: Math.max(4, Math.round(raw.windColAnchorBoltsPerCol ?? 4)),
     windColAnchorBoltDiaMm: raw.windColAnchorBoltDiaMm ?? 20,
     windColBasePlateLengthMm: raw.windColBasePlateLengthMm ?? 380,
@@ -455,7 +492,6 @@ export function normalizeProjectInputs(raw: ProjectInputs): ProjectInputs {
     includeWallSagRods: raw.includeWallSagRods ?? true,
     includeWallGirts: raw.includeWallGirts ?? (raw.buildingType !== 'decking'),
     includeGableGirts: raw.includeGableGirts ?? (raw.buildingType !== 'decking'),
-    includeTieBeams: raw.includeTieBeams ?? true,
     intermediateTieBeamLines: raw.intermediateTieBeamLines ?? 2,
     anchorBoltsPerColumn: Math.max(4, Math.round(raw.anchorBoltsPerColumn || 4)),
     anchorBoltDiaMm: raw.anchorBoltDiaMm ?? (raw.buildingType === 'multistorey' || raw.frameType === 'eot_crane' ? 24 : 20),

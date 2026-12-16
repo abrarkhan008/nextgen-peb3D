@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
-import { Expand, Eye, EyeOff, FileSpreadsheet, FileText, X } from 'lucide-react';
-import type { CostEstimateLine, EstimationResult, ProjectInputs } from '../../types/peb';
+import { Expand, Eye, EyeOff, FileSpreadsheet, FileText, Plus, Trash2, Wrench, X } from 'lucide-react';
+import type { CostEstimateLine, CustomCostItem, EstimationResult, ProjectInputs } from '../../types/peb';
 import { formatMoney } from '../../utils/format';
 
 interface Props {
@@ -9,6 +9,7 @@ interface Props {
   logoUrl: string;
   onDownloadExcel: () => void;
   onDownloadPdf: () => void;
+  onUpdateInputs?: (patch: Partial<ProjectInputs>) => void;
   hiddenSections?: Set<CostEstimateLine['section']>;
   onToggleSection?: (sec: CostEstimateLine['section']) => void;
   onSetStructuralOnly?: (only: boolean) => void;
@@ -38,6 +39,7 @@ export function QuotationTableView({
   logoUrl,
   onDownloadExcel,
   onDownloadPdf,
+  onUpdateInputs,
   hiddenSections: propHidden,
   onToggleSection: propToggle,
   onSetStructuralOnly: propSetStructOnly,
@@ -45,6 +47,7 @@ export function QuotationTableView({
   const [localHidden, setLocalHidden] = useState<Set<CostEstimateLine['section']>>(() => new Set());
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewZoom, setPreviewZoom] = useState(1.15);
+  const [showExtrasEditor, setShowExtrasEditor] = useState(true);
 
   const hiddenSections = propHidden ?? localHidden;
   const toggleSection =
@@ -196,6 +199,178 @@ export function QuotationTableView({
           })}
         </div>
       </div>
+
+      {/* INLINE FABRICATION CHARGES & EXTRA CUSTOM COST ITEMS */}
+      {onUpdateInputs && (
+        <div className="bg-slate-900/90 border border-sky-500/30 rounded-xl p-3 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="inline-flex items-center gap-2 text-xs font-bold text-sky-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean(inputs.includeFabricationCharges)}
+                  onChange={(e) => onUpdateInputs({ includeFabricationCharges: e.target.checked })}
+                  className="accent-sky-500 w-4 h-4"
+                />
+                <Wrench className="w-3.5 h-3.5" />
+                Include Fabrication Charges
+              </label>
+              {inputs.includeFabricationCharges && (
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <select
+                    value={inputs.fabricationChargeMode ?? 'per_kg'}
+                    onChange={(e) =>
+                      onUpdateInputs({ fabricationChargeMode: e.target.value as 'per_kg' | 'lumpsum' })
+                    }
+                    className="bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-100"
+                  >
+                    <option value="per_kg">Per kg Rate</option>
+                    <option value="lumpsum">Lumpsum</option>
+                  </select>
+                  {(inputs.fabricationChargeMode ?? 'per_kg') === 'per_kg' ? (
+                    <label className="inline-flex items-center gap-1.5 text-slate-300">
+                      <span>Rate/kg:</span>
+                      <input
+                        type="number"
+                        min={0}
+                        step={1}
+                        value={inputs.fabricationRatePerKg ?? 18}
+                        onChange={(e) =>
+                          onUpdateInputs({ fabricationRatePerKg: Math.max(0, Number(e.target.value) || 0) })
+                        }
+                        className="w-20 bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs font-mono text-white"
+                      />
+                    </label>
+                  ) : (
+                    <label className="inline-flex items-center gap-1.5 text-slate-300">
+                      <span>Lumpsum:</span>
+                      <input
+                        type="number"
+                        min={0}
+                        step={5000}
+                        value={inputs.fabricationLumpsum ?? 0}
+                        onChange={(e) =>
+                          onUpdateInputs({ fabricationLumpsum: Math.max(0, Number(e.target.value) || 0) })
+                        }
+                        className="w-28 bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs font-mono text-white"
+                      />
+                    </label>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const cur = inputs.customCostItems ?? [];
+                  const item: CustomCostItem = {
+                    id: `ci-${Date.now()}`,
+                    description: 'Erection Labour / Crane / Extra Accessory',
+                    unit: 'LS',
+                    quantity: 1,
+                    rate: 25000,
+                    basis: 'Custom quotation addition',
+                  };
+                  onUpdateInputs({ customCostItems: [...cur, item] });
+                  setShowExtrasEditor(true);
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-amber-600 hover:bg-amber-500 text-white cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Add Extra Item / Charge
+              </button>
+              {(inputs.customCostItems ?? []).length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setShowExtrasEditor((v) => !v)}
+                  className="text-xs text-slate-400 hover:text-slate-200 px-2 py-1"
+                >
+                  {showExtrasEditor ? 'Hide' : `Edit (${(inputs.customCostItems ?? []).length})`}
+                </button>
+              )}
+            </div>
+          </div>
+
+          {showExtrasEditor && (inputs.customCostItems ?? []).length > 0 && (
+            <div className="space-y-1.5 pt-1 border-t border-slate-800">
+              {(inputs.customCostItems ?? []).map((ci) => (
+                <div key={ci.id} className="grid grid-cols-12 gap-1.5 items-center bg-slate-950/75 border border-slate-800 rounded-lg p-1.5">
+                  <input
+                    type="text"
+                    value={ci.description}
+                    onChange={(e) =>
+                      onUpdateInputs({
+                        customCostItems: (inputs.customCostItems ?? []).map((x) =>
+                          x.id === ci.id ? { ...x, description: e.target.value } : x
+                        ),
+                      })
+                    }
+                    className="col-span-5 bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-slate-100"
+                    placeholder="Description"
+                  />
+                  <input
+                    type="text"
+                    value={ci.unit}
+                    onChange={(e) =>
+                      onUpdateInputs({
+                        customCostItems: (inputs.customCostItems ?? []).map((x) =>
+                          x.id === ci.id ? { ...x, unit: e.target.value } : x
+                        ),
+                      })
+                    }
+                    className="col-span-2 bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-slate-200 text-center"
+                    placeholder="Unit"
+                  />
+                  <input
+                    type="number"
+                    min={0}
+                    step={1}
+                    value={ci.quantity}
+                    onChange={(e) =>
+                      onUpdateInputs({
+                        customCostItems: (inputs.customCostItems ?? []).map((x) =>
+                          x.id === ci.id ? { ...x, quantity: Math.max(0, Number(e.target.value) || 0) } : x
+                        ),
+                      })
+                    }
+                    className="col-span-2 bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs font-mono text-white text-right"
+                    title="Quantity"
+                  />
+                  <input
+                    type="number"
+                    min={0}
+                    step={100}
+                    value={ci.rate}
+                    onChange={(e) =>
+                      onUpdateInputs({
+                        customCostItems: (inputs.customCostItems ?? []).map((x) =>
+                          x.id === ci.id ? { ...x, rate: Math.max(0, Number(e.target.value) || 0) } : x
+                        ),
+                      })
+                    }
+                    className="col-span-2 bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs font-mono text-white text-right"
+                    title="Rate"
+                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onUpdateInputs({
+                        customCostItems: (inputs.customCostItems ?? []).filter((x) => x.id !== ci.id),
+                      })
+                    }
+                    className="col-span-1 flex justify-center text-slate-500 hover:text-rose-400 cursor-pointer"
+                    title="Remove"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Itemized Cost Estimate Table */}
       <div className="bg-slate-900/90 border border-slate-800 rounded-xl overflow-hidden">

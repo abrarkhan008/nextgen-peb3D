@@ -31,7 +31,7 @@ import { PROJECT_PRESETS, normalizeProjectInputs } from './engine/presets';
 import { runStructuralAnalysis } from './engine/structuralAnalysis';
 import { downloadDxfFile } from './exporters/exportDxf';
 import { downloadExcelReport } from './exporters/exportExcel';
-import { downloadPdfQuotation } from './exporters/exportPdf';
+import { downloadPdfQuotation, type PdfCadPackage } from './exporters/exportPdf';
 import type { CostEstimateLine, ProjectInputs } from './types/peb';
 import { formatMoney } from './utils/format';
 import {
@@ -325,11 +325,11 @@ export function App() {
     }
   };
 
-  const handleDownloadPdf = async () => {
+  const handleDownloadPdf = async (cadPackage: PdfCadPackage = 'estimation') => {
     setIsExportingPdf(true);
     try {
       const snap = view3dRef.current?.captureDataUrl() ?? null;
-      await downloadPdfQuotation(inputs, res, snap);
+      await downloadPdfQuotation(inputs, res, snap, cadPackage);
     } finally {
       setIsExportingPdf(false);
     }
@@ -481,15 +481,15 @@ export function App() {
 
           <button
             onClick={handleSaveProject}
-            className={`inline-flex items-center gap-1 px-2 py-1.5 text-xs font-medium rounded-lg border transition cursor-pointer ${
+            className={`inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 text-xs font-semibold rounded-lg border transition cursor-pointer ${
               saveFeedback
-                ? 'bg-emerald-600/25 border-emerald-500 text-emerald-200'
-                : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
+                ? 'bg-emerald-600 text-white border-emerald-400'
+                : 'bg-sky-600/20 hover:bg-sky-600/35 text-sky-200 border-sky-500/40'
             }`}
-            title={activeSavedId ? 'Update Saved Quotation in LocalStorage' : 'Save Quotation to LocalStorage'}
+            title={activeSavedId ? 'Update Saved Quotation in LocalStorage' : 'Save Quotation to Device LocalStorage'}
           >
-            <Save className="w-3.5 h-3.5 text-sky-400" />
-            <span className="hidden md:inline">{saveFeedback ? 'Saved!' : 'Save'}</span>
+            <Save className="w-3.5 h-3.5" />
+            <span>{saveFeedback ? 'Saved!' : 'Save'}</span>
           </button>
 
           <button
@@ -524,9 +524,9 @@ export function App() {
           </button>
 
           <button
-            onClick={handleDownloadPdf}
+            onClick={() => handleDownloadPdf('estimation')}
             disabled={isExportingPdf}
-            className="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-rose-600 hover:bg-rose-500 disabled:opacity-60 text-white shadow-sm transition"
+            className="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-rose-600 hover:bg-rose-500 disabled:opacity-60 text-white shadow-sm transition cursor-pointer"
           >
             <FileText className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">{isExportingPdf ? '...' : 'PDF'}</span>
@@ -690,7 +690,8 @@ export function App() {
                 res={res}
                 logoUrl={logoUrl}
                 onDownloadExcel={handleDownloadExcel}
-                onDownloadPdf={handleDownloadPdf}
+                onDownloadPdf={() => handleDownloadPdf('estimation')}
+                onUpdateInputs={(patch) => setInputs((prev) => normalizeProjectInputs({ ...prev, ...patch }))}
                 hiddenSections={hiddenSections}
                 onToggleSection={toggleCostSection}
                 onSetStructuralOnly={setStructuralOnlyMode}
